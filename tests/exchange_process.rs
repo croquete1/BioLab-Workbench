@@ -282,6 +282,7 @@ fn integrated_queue_observes_quota_and_original_processes_before_publication() {
         "perda-do-controlador",
         "sem-confirmação",
         "perda-antes-da-publicação",
+        "perda-da-testemunha-e-da-fila",
     ]
     .map(|case| format!("F02 integração {case} {evidence} reabertura=ok\n"))
     .concat();

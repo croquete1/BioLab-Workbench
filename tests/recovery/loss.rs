@@ -1,7 +1,7 @@
 //! Perda das duas guardas sem executar os destrutores do supervisor.
 #![forbid(unsafe_code)]
 use biolab_core::queue::{
-    check_tracked_reopening, AreaStatus, ProcessCleanup, Queue, State, TrackedSnapshot,
+    check_tracked_reopening, AreaStatus, ProcessCleanup, Queue, QueueError, State, TrackedSnapshot,
 };
 use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, OWNER_MARKER};
 use std::fs;
@@ -194,7 +194,7 @@ fn tracked_crash_preserves_the_identity_of_each_attempt_without_restoring_custod
         assert!(queue.requeue_batch(&[1, 2]).is_err());
         assert!(queue.requeue(2).is_err());
         drop(queue);
-        let queue = Queue::open_tracked(&path).unwrap();
+        let mut queue = Queue::open_tracked(&path).unwrap();
         assert_eq!(fs::read(&path).unwrap(), after);
         let report = queue.inspect_areas(&areas).unwrap();
         assert_eq!(report.interrupted, if point == "cancelled" { 1 } else { 2 });
@@ -212,6 +212,48 @@ fn tracked_crash_preserves_the_identity_of_each_attempt_without_restoring_custod
                 assert_eq!(
                     fs::read(areas.join(&area.name).join("out/item")).unwrap(),
                     expected
+                );
+            }
+        }
+        // A decisão administrativa resolve o estado da tarefa, mas nunca
+        // recupera a posse dos ficheiros nem transforma um prefixo em sucesso.
+        let current = TrackedSnapshot::parse(&after).unwrap();
+        let selected = if point == "cancelled" {
+            &[2][..]
+        } else {
+            &[1, 2][..]
+        };
+        queue.cancel_reviewed(&current, selected).unwrap();
+        let terminal = fs::read(&path).unwrap();
+        assert!(matches!(
+            queue.cancel_reviewed(&current, selected),
+            Err(QueueError::BindingMismatch)
+        ));
+        drop(queue);
+        let mut queue = Queue::open_tracked(&path).unwrap();
+        assert_eq!(queue.submit("a", "fixture").unwrap(), 1);
+        assert_eq!(queue.submit("b", "fixture").unwrap(), 2);
+        assert!(queue.requeue_batch(&[1, 2]).is_err());
+        assert_eq!(fs::read(&path).unwrap(), terminal);
+        let final_report = queue.inspect_areas(&areas).unwrap();
+        assert_eq!(
+            (
+                final_report.running,
+                final_report.interrupted,
+                final_report.pending_terminal
+            ),
+            (0, 0, 2)
+        );
+        let mut expected = report;
+        for area in &mut expected.areas {
+            area.attempt.as_mut().unwrap().state = State::Cancelled;
+        }
+        assert_eq!(final_report.areas, expected.areas);
+        for (area, contents) in final_report.areas.iter().zip([b"one".as_slice(), b"p"]) {
+            if area.status != AreaStatus::AreaNotSeen {
+                assert_eq!(
+                    fs::read(areas.join(&area.name).join("out/item")).unwrap(),
+                    contents
                 );
             }
         }

@@ -57,10 +57,12 @@ class WindowsTree:
         require(view.active_ids(count) == ids)
         return cls(view, witness_handle, worker, tuple(handles.values()), profile)
 
-    def finish(self, owner: int, expected: int) -> None:
+    def finish(self, owner: int, expected: int, *, killed: subprocess.Popen | None = None) -> None:
         from tests.fixtures.echo_profile import _require_removed
 
-        lost = expected == OWNER_LOST
+        if killed is not None:
+            require(expected == WITNESS_LOST and killed.pid == owner and killed.poll() == 1)
+        lost = expected == OWNER_LOST or killed is not None
         require(self.view.exit_code(self.witness) == (1 if expected == WITNESS_LOST else expected))
         worker = self.view.exit_code(self.worker)
         others = sorted(self.view.exit_code(handle) for handle in self.others)
@@ -106,10 +108,12 @@ class LinuxTree:
         require(not poll.poll(0))
         return cls(witness, tuple(bound))
 
-    def finish(self, owner: int, expected: int) -> None:
+    def finish(self, owner: int, expected: int, *, killed: subprocess.Popen | None = None) -> None:
         from tests.fixtures.echo_family_linux import _members, reap_family
 
-        lost = expected in (OWNER_LOST, CONTROLLER_LOST)
+        if killed is not None:
+            require(expected == WITNESS_LOST and killed.pid == owner and killed.poll() == -signal.SIGKILL)
+        lost = expected in (OWNER_LOST, CONTROLLER_LOST) or killed is not None
         witness, supervisor, worker = self.descriptors
         if expected == WITNESS_LOST:
             reap_family((supervisor, worker), lost=True)

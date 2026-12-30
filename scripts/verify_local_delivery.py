@@ -38,6 +38,7 @@ class Case(Enum):
     CONTROLLER = "perda-do-controlador"
     MISSING = "sem-confirmação"
     BEFORE_COMMIT = "perda-antes-da-publicação"
+    BOTH = "perda-da-testemunha-e-da-fila"
 
 
 def _json(data: bytes) -> dict:
@@ -98,10 +99,17 @@ def _exercise(binary: Path, site: Site, case: Case) -> None:
             require(_finish(child, child.returncode) == b"")
             return
 
-        if case is Case.WITNESS:
+        if case in (Case.WITNESS, Case.BOTH):
             write_complete(child.stdin, b"K")
             lost = limits.take_control(4, time.monotonic() + limits.DEADLINE, source=child.stdout)
             require(lost == b"LOST" and child.poll() is None)
+            if case is Case.BOTH:
+                # O dono já recolheu a testemunha. Cortá-lo antes de confirmar
+                # a árvore e sem enviar a autorização de saída normal.
+                owner.cut()
+                tree.finish(child.pid, WITNESS_LOST, killed=child)
+                require(_finish(child, child.returncode) == b"")
+                return
             tree.finish(child.pid, WITNESS_LOST)
             site.held()
             write_complete(child.stdin, b"X")

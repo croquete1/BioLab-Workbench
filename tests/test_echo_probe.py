@@ -18,6 +18,26 @@ FRAME = (b"contract\t1\nrequest_id\t17\nadapter_id\tfixture-adapter\nadapter_ver
 
 
 class EchoProbeTests(unittest.TestCase):
+    def test_double_loss_requires_original_owner_exit_and_empty_job(self):
+        from unittest.mock import MagicMock
+        from tests.fixtures.delivery_tree import WindowsTree, WITNESS_LOST
+
+        view = MagicMock()
+        view.exit_code.side_effect = {11: 1, 12: 0, 13: 0, 14: 0}.__getitem__
+        tree = WindowsTree(view, 11, 12, (13, 14), Path("profile"))
+        with patch("tests.fixtures.echo_profile._require_removed") as removed:
+            owner = MagicMock(pid=10)
+            owner.poll.return_value = 1
+            view.passive_counts.return_value = (5, 0)
+            tree.finish(10, WITNESS_LOST, killed=owner)
+            removed.assert_called_once_with(tree.profile)
+            for pid, status, active in [(9, 1, 0), (10, None, 0), (10, 0, 0), (10, 1, 1)]:
+                owner.pid = pid
+                owner.poll.return_value = status
+                view.passive_counts.return_value = (5, active)
+                with self.subTest(pid=pid, status=status, active=active), self.assertRaises(limits.ObservationError):
+                    tree.finish(10, WITNESS_LOST, killed=owner)
+
     def test_profile_owner_failure_never_receives_release_before_readiness(self):
         from unittest.mock import MagicMock
         from tests.fixtures import echo_profile as profile
