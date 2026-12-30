@@ -14,6 +14,8 @@ Guia para preparar um checkout de desenvolvimento e removê-lo depois. Não exis
 
 ## Linux
 
+Para compilar e testar num executor descartável com dois processadores virtuais e 2 GiB de RAM, consulte o [perfil opcional de Cargo](CI-LOCAL-CARGO.md).
+
 ```sh
 git clone https://github.com/croquete1/BioLab-Workbench.git
 cd BioLab-Workbench
