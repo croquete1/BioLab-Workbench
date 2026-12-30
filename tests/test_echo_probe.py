@@ -309,6 +309,54 @@ class EchoProbeTests(unittest.TestCase):
                                      capture_output=True, timeout=15)
                 self.assertEqual((bad.returncode, bad.stdout), (2, b""))
 
+        # Trocar uma captura ou uma entrada por um objeto com os mesmos bytes
+        # não conserva a identidade observada antes da verificação.
+        for profile, win_quota, linux_quota in (("standard", "aplicação-Windows", "reservas"),
+                                               ("physical", "NTFS", "tmpfs")):
+            for side in ("windows", "linux"):
+                for kind in ("folder", "commit", "exit", "stdout", "stderr"):
+                    with self.subTest(profile=profile, side=side, kind=kind), tempfile.TemporaryDirectory() as directory:
+                        root = Path(directory)
+                        win, lin = root / "windows", root / "linux"
+                        captures = {}
+                        for folder, quota, process in ((win, win_quota, "Job=0"),
+                                                       (lin, linux_quota, "waitpid=ECHILD")):
+                            folder.mkdir()
+                            data = {
+                                "commit": sha.encode() + b"\n", "exit": b"0\n", "stderr": b"",
+                                "stdout": "".join(
+                                    f"F02 integração {case.value} {quota}=2097152 {process} reabertura=ok\n"
+                                    for case in delivery.Case
+                                ).encode("utf-8"),
+                            }
+                            for name, value in data.items():
+                                (folder / name).write_bytes(value)
+                            captures[folder] = data
+                        selected = win if side == "windows" else lin
+                        original = evidence._verify
+                        calls = 0
+
+                        def verify(payload, expected_sha, quota, process):
+                            nonlocal calls
+                            result = original(payload, expected_sha, quota, process)
+                            calls += 1
+                            if calls == 2:
+                                target = selected if kind == "folder" else selected / kind
+                                identity = target.lstat().st_ino
+                                target.rename(root / "preserved")
+                                if kind == "folder":
+                                    target.mkdir()
+                                    for name, value in captures[selected].items():
+                                        (target / name).write_bytes(value)
+                                else:
+                                    target.write_bytes(captures[selected][kind])
+                                self.assertNotEqual(target.lstat().st_ino, identity)
+                            return result
+
+                        with patch.object(evidence, "_verify", side_effect=verify), self.assertRaisesRegex(
+                                ValueError, "capturas instáveis"):
+                            evidence.check(profile, sha, win, lin)
+
     def test_bundle_is_pinned_and_content_changes_require_another_descriptor(self):
         current = DESCRIPTOR.read_bytes().replace(b"\r\n", b"\n")
         self.assertEqual(probe.fixture_descriptor(), current)

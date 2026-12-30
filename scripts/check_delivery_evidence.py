@@ -35,7 +35,7 @@ def _identity(path, directory=False):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
-def _capture(folder):
+def _snapshot(folder):
     root = _identity(folder, directory=True)
     entries = {name: _identity(folder / name) for name in LIMITS}
     if len({key[:2] for key in entries.values()}) != len(entries):
@@ -44,7 +44,11 @@ def _capture(folder):
     if root != _identity(folder, directory=True) or any(
             entries[name] != _identity(folder / name) for name in LIMITS):
         raise ValueError("captura alterada")
-    return data
+    return root, entries, data
+
+
+def _capture(folder):
+    return _snapshot(folder)[2]
 
 
 def _verify(data, sha, quota, process):
@@ -65,12 +69,12 @@ def check(profile, commit, windows, linux):
         raise ValueError("referência inválida")
     sha = commit.encode("ascii")
     win_quota, linux_quota = PROFILES[profile]
-    win, lin = _capture(windows), _capture(linux)
+    win, lin = _snapshot(windows), _snapshot(linux)
     result = dict(schema_version=1, scope="declared_delivery_reports", commit=commit, profile=profile,
-                  windows=_verify(win, sha, win_quota, "Job=0"),
-                  linux=_verify(lin, sha, linux_quota, "waitpid=ECHILD"),
+                  windows=_verify(win[2], sha, win_quota, "Job=0"),
+                  linux=_verify(lin[2], sha, linux_quota, "waitpid=ECHILD"),
                   origin_verified=False, execution_authorized=False, phase_approved=False)
-    if _capture(windows) != win or _capture(linux) != lin:
+    if _snapshot(windows) != win or _snapshot(linux) != lin:
         raise ValueError("capturas instáveis")
     return result
 
