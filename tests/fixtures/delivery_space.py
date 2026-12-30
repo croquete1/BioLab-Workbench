@@ -35,7 +35,11 @@ def _identity(path: Path, *, directory: bool) -> Identity:
 @dataclass(frozen=True)
 class Snapshot:
     ids: tuple[Identity, ...]
-    pair: bytes
+    contents: tuple[bytes, bytes, bytes]
+
+    @property
+    def pair(self) -> bytes:
+        return self.contents[0] + b"===\n" + self.contents[1]
 
 
 def snapshot(folder: Path) -> Snapshot:
@@ -44,7 +48,8 @@ def snapshot(folder: Path) -> Snapshot:
     state, record, marker = (read_regular_file(path, MAX_RECORD) for path in files)
     require(len(set(ids)) == len(files) and marker == b"biolab-queue-lock\t2\n")
     require(ids == tuple(_identity(path, directory=False) for path in files))
-    return Snapshot(ids, state + b"===\n" + record)
+    require(b"===\n" not in state and b"===\n" not in record)
+    return Snapshot(ids, (state, record, marker))
 
 
 @contextmanager
@@ -223,6 +228,7 @@ class Site:
             _tmpfs(CAPACITY)
 
     def confirm_records(self, expected: Snapshot) -> None:
+        self.approved = None
         require(snapshot(self.folder) == expected)
         self.approved = expected
 
@@ -267,7 +273,9 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
             verified = site.approved
             if verified is not None and (sys.exception() is None or snapshot(folder) == verified):
                 require(snapshot(folder) == verified)
-                for name, identity in zip(RECORDS, verified.ids, strict=True):
+                for name, identity, data in zip(RECORDS, verified.ids, verified.contents, strict=True):
                     path = folder / name
+                    require(_identity(path, directory=False) == identity)
+                    require(read_regular_file(path, MAX_RECORD) == data)
                     require(_identity(path, directory=False) == identity)
                     path.unlink()

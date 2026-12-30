@@ -203,7 +203,7 @@ def _verify(binaries: dict[str, Path], site: Site, case: Case, *, release: bool)
     site.confirm_records(initial)
     if case is Case.LOST:
         # Trocar só o registo, sem tocar no disco ou nos totais visíveis.
-        queue, record = initial.pair.split(b"===\n")
+        queue, record, _ = initial.contents
         changed = record.replace(b"integrated-1\t", b"substitute-1\t", 1)
         require(changed != record)
         _open(binaries[GUARDED], site, queue + b"===\n" + changed, changed=True)

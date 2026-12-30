@@ -13,10 +13,12 @@ class LinuxLimitsTests(unittest.TestCase):
     def test_membership_change_discards_reading_even_without_visible_limits(self):
         from unittest.mock import patch
 
-        def read(end, inode, value):
+        mount = b'1 2 0:25 / /sys/fs/cgroup ro - cgroup2 cgroup rw\n'
+
+        def read(end, inode, value, final_mount=mount):
             with patch.object(limits, 'os') as system, \
                     patch.object(limits, '_read_proc', side_effect=[
-                        b'0::/a\n', b'1 2 0:25 / /sys/fs/cgroup ro - cgroup2 cgroup rw\n', end]), \
+                        b'0::/a\n', mount, end, final_mount]), \
                     patch.object(limits, '_limit_file', side_effect=[None, None, value]):
                 system.major.return_value = 0
                 system.minor.return_value = 25
@@ -27,6 +29,7 @@ class LinuxLimitsTests(unittest.TestCase):
                 return result
 
         for value in (None, b'32\n'):
+            self.assertEqual(read(b'0::/a\n', 41, value, b'9' + mount), limits.Sample('unstable'))
             self.assertEqual(read(b'0::/b\n', 41, value), limits.Sample('unstable'))
             first = read(b'0::/a\n', 41, value)
             self.assertEqual(first.status, 'unavailable' if value is None else 'partial')
@@ -62,6 +65,11 @@ class LinuxLimitsTests(unittest.TestCase):
     def test_mount_is_unambiguous_root_and_matches_device(self):
         row = b'133 26 0:25 / /sys/fs/cgroup ro,nosuid,nodev - cgroup2 cgroup rw\n'
         limits._check_mount(row, 0, 25)
+        limits._check_mount(row + row.replace(b'cgroup ro', b'cgroup-other ro'), 0, 25)
+        for suffix in (b'/a', b'/a/cpu.max'):
+            nested = row.replace(b'cgroup ro', b'cgroup' + suffix + b' ro')
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                limits._check_mount(row + nested, 0, 25)
         for raw in (row + row, row.replace(b'cgroup2', b'cgroup'), row.replace(b'0:25', b'0:26'),
                     row.replace(b' / ', b' /nested '), row.replace(b'cgroup ro', b'cgroup/extra ro'), b''):
             with self.subTest(raw=raw), self.assertRaises(ValueError):

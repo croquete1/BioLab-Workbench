@@ -570,7 +570,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 1012, 'browser': 16, 'keyboard': 33, 'metadata': 42})
+                         {'unit': 1015, 'browser': 16, 'keyboard': 33, 'metadata': 42})
         calls = []
 
         class Fixture(unittest.TestCase):
@@ -873,7 +873,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 1012, 'browser': 16, 'keyboard': 33, 'metadata': 42})
+                         {'unit': 1015, 'browser': 16, 'keyboard': 33, 'metadata': 42})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
@@ -944,7 +944,7 @@ class CIRunnerTests(unittest.TestCase):
         # Substituir cada identidade de diagnóstico por outra do mesmo módulo.
         # A contagem não pode mascarar a perda da interpretação das entregas.
         for module in ('test_echo_outcomes', 'test_process_limits', 'test_process_limits_summary',
-                       'test_queue_verify', 'test_workspace_output'):
+                       'test_queue_verify', 'test_workspace_output', 'test_echo_storage'):
             required = {name for name in ci.REQUIRED_TESTS['unit'] if name.startswith(module + '.')}
             self.assertEqual(len(required), ci.MIN_MODULE_TESTS['unit'][module])
             for name in sorted(required):

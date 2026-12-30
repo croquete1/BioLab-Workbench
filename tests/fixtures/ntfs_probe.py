@@ -92,21 +92,24 @@ class Volume:
     total: int
     cluster: int
     extra: int
+    identity: tuple[int, int]
 
     def check(self, *, full: bool) -> None:
         from tests.fixtures import extent_windows as files, volume_windows
 
         with volume_windows.directory(self.folder) as site:
             require(self.native == "\\\\?\\Volume{" + site.guid + "}\\")
-        total, free, cluster = _query(self.native)
-        require((total, cluster) == (self.total, self.cluster))
-        if not full:
-            if free < CAPACITY:
+            require((site.serial, site.index) == self.identity)
+            total, free, cluster = _query(self.native)
+            require((total, cluster) == (self.total, self.cluster))
+            if full:
+                require(free == 0)
+                _overflow(files._api(), self.extra, cluster)
+                require(_query(self.native) == (total, 0, cluster))
+            elif free < CAPACITY:
                 raise Unavailable("insufficient free storage")
-            return
-        require(free == 0)
-        _overflow(files._api(), self.extra, cluster)
-        require(_query(self.native) == (total, 0, cluster))
+            with volume_windows.directory(self.folder) as current:
+                require(current == site)
 
 
 @contextmanager
@@ -147,7 +150,7 @@ def prepared(letter: str) -> Iterator[Volume]:
         try:
             require(not os.get_handle_inheritable(handle))
             files._verify(kernel, handle, 0)
-            volume = Volume(folder, native, total, cluster, handle)
+            volume = Volume(folder, native, total, cluster, handle, (site.serial, site.index))
             volume.check(full=False)
             yield volume
             volume.check(full=False)

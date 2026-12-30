@@ -32,6 +32,77 @@ def _free_in_test_volume(root: Path) -> int | None:
 
 
 class EchoStorageTests(unittest.TestCase):
+    def test_queue_confirmation_revoked_on_ambiguous_pair(self):
+        from tests.fixtures import delivery_space as space
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder = Path(parent)
+            site = space.Site(folder, folder, None, None)
+            state, record, marker = (folder / name for name in space.RECORDS)
+            marker.write_bytes(b"biolab-queue-lock\t2\n")
+            for changed in (state, record):
+                state.write_bytes(b"state\n")
+                record.write_bytes(b"proof\n")
+                expected = space.snapshot(folder)
+                self.assertEqual(expected.pair, b"state\n===\nproof\n")
+                site.confirm_records(expected)
+                self.assertEqual(site.approved, expected)
+                changed.write_bytes(b"===\n")
+                with self.assertRaises(ObservationError):
+                    space.snapshot(folder)
+                with self.assertRaises(ObservationError):
+                    site.confirm_records(expected)
+                self.assertIsNone(site.approved)
+
+    def test_queue_cleanup_preserves_changed_record_and_lock(self):
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space
+
+        unlink = Path.unlink
+        with tempfile.TemporaryDirectory() as parent:
+            folder = Path(parent).resolve() / "queue"
+            folder.mkdir()
+            state, record, marker = (folder / name for name in space.RECORDS)
+
+            def change_after_first(path):
+                unlink(path)
+                if path == state:
+                    record.write_bytes(b"other\n")
+
+            with (patch.object(space.tempfile, "mkdtemp", return_value=str(folder)),
+                  patch.object(space.Site, "empty"), patch.object(Path, "unlink", change_after_first),
+                  self.assertRaises(ObservationError), space.area(tmpfs=False) as site):
+                state.write_bytes(b"state\n")
+                record.write_bytes(b"proof\n")
+                marker.write_bytes(b"biolab-queue-lock\t2\n")
+                site.confirm_records(space.snapshot(folder))
+            self.assertFalse(state.exists())
+            self.assertEqual(record.read_bytes(), b"other\n")
+            self.assertEqual(marker.read_bytes(), b"biolab-queue-lock\t2\n")
+
+    def test_ntfs_proof_requires_original_directory_throughout(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from tests.fixtures import extent_windows, ntfs_probe as probe, volume_windows
+
+        site = volume_windows.Directory("test", 42, 71)
+        total = 32 * 1024 * 1024
+        volume = probe.Volume(Path("fixture"), "\\\\?\\Volume{test}\\", total, 4096, 12, (42, 71))
+        with (patch.object(volume_windows, "directory", return_value=nullcontext(site._replace(index=72))),
+              patch.object(probe, "_query") as query, self.assertRaises(ObservationError)):
+            volume.check(full=True)
+        query.assert_not_called()
+        for full in (False, True):
+            for final in (site, site._replace(index=72), site._replace(serial=43)):
+                with (self.subTest(full=full, final=final),
+                      patch.object(volume_windows, "directory",
+                                   side_effect=[nullcontext(site), nullcontext(final)]),
+                      patch.object(probe, "_query", return_value=(total, 0 if full else CAPACITY, 4096)),
+                      patch.object(extent_windows, "_api"), patch.object(probe, "_overflow") as overflow):
+                    with nullcontext() if final == site else self.assertRaises(ObservationError):
+                        volume.check(full=full)
+                    self.assertEqual(overflow.call_count, int(full))
+
     def invoke(self, mode: str, expected: int) -> None:
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)

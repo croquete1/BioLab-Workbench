@@ -52,16 +52,21 @@ def _membership(raw: bytes) -> list[bytes]:
     return parts
 
 
-def _check_mount(raw: bytes, major: int, minor: int) -> None:
-    entries = (line.split(b' ') for line in raw.splitlines() if CGROUP_ROOT in line)
+def _check_mount(raw: bytes, major: int, minor: int) -> int:
+    entries = [line.split(b' ') for line in raw.splitlines() if CGROUP_ROOT in line]
+    # Uma submontagem pode expor outro grupo no mesmo dispositivo.
+    if any(len(fields) >= 5 and fields[4].startswith(CGROUP_ROOT + b'/') for fields in entries):
+        raise ValueError('submontagem de cgroup inesperada')
     rows = [fields for fields in entries if len(fields) >= 5 and fields[4] == CGROUP_ROOT]
     if len(rows) != 1:
         raise ValueError('montagem ambígua')
     row = rows[0]
     dev = f'{major}:{minor}'.encode('ascii')
-    if (row[2] != dev or row[3] != b'/' or len(row) < 10
+    if (not re.fullmatch(rb'[1-9][0-9]{0,19}', row[0])
+            or row[2] != dev or row[3] != b'/' or len(row) < 10
             or row[-4:-2] != [b'-', b'cgroup2']):
         raise ValueError('montagem cgroup v2 não confirmada')
+    return int(row[0])
 
 
 def _number(raw: bytes) -> Number:
@@ -113,7 +118,8 @@ def _linux() -> Sample:
         current = os.open(CGROUP_ROOT, flags)
         stack.callback(os.close, current)
         device = os.fstat(current).st_dev
-        _check_mount(_read_proc('mountinfo', MAX_MOUNTINFO), os.major(device), os.minor(device))
+        major, minor = os.major(device), os.minor(device)
+        mount = _check_mount(_read_proc('mountinfo', MAX_MOUNTINFO), major, minor)
         for part in parts:
             current = os.open(part, flags, dir_fd=current)
             stack.callback(os.close, current)
@@ -121,10 +127,11 @@ def _linux() -> Sample:
                 raise ValueError('mudança de montagem')
         values = _linux_values(*(_limit_file(current, name, device)
                                  for name in ('cpu.max', 'memory.max', 'pids.max')))
-        identity = (device, os.fstat(current).st_ino)
+        identity = (device, os.fstat(current).st_ino, mount)
         # Os descritores podem continuar válidos depois de o processo mudar
         # de grupo. Não associar os tetos do grupo anterior ao inventário.
-        if _membership(_read_proc('cgroup', 4096)) != parts:
+        if (_membership(_read_proc('cgroup', 4096)) != parts
+                or _check_mount(_read_proc('mountinfo', MAX_MOUNTINFO), major, minor) != mount):
             return Sample('unstable')
     if all(value is None for value in values.values()):
         return Sample('unavailable', identity=identity)
