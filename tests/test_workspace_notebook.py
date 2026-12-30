@@ -72,6 +72,17 @@ PROBE = r"""
     $('filtro').dispatchEvent(new Event('change'));
     $('pesquisa').value = 'não existe';
     $('pesquisa').dispatchEvent(new Event('input'));
+    $('pesquisa').value = 'não existe mais';
+    $('pesquisa').dispatchEvent(new Event('input'));
+    check('extend-search', $('contagem').textContent === '(0/1)');
+    $('pesquisa').value = 'Registo ausente';
+    $('pesquisa').dispatchEvent(new Event('input'));
+    check('replace-search', $('contagem').textContent === '(0/1)');
+    $('pesquisa').value = 'Registo';
+    $('pesquisa').dispatchEvent(new Event('input'));
+    check('shorten-search', $('contagem').textContent === '(1/1)');
+    $('pesquisa').value = 'não existe';
+    $('pesquisa').dispatchEvent(new Event('input'));
     check('search', $('contagem').textContent === '(0/1)');
     $('pesquisa').value = '';
     $('pesquisa').dispatchEvent(new Event('input'));
@@ -201,6 +212,7 @@ PROBE = r"""
       ['isolated-surrogate', saved.replace('Registo editado', '\\ud800')],
       ['multiline-title', saved.replace('Registo editado', 'linha\\nseguinte')],
       ['cr-in-objective', saved.replace('Fixture de software', 'linha\\rseguinte')],
+      ['vertical-tab', saved.replace('Registo editado', 'linha\\u000bseguinte')],
       ['empty-bom-title', saved.replace('Registo editado', '\\ufeff')]
     ];
     for (const [name, raw] of invalidBooks) {
@@ -217,6 +229,16 @@ PROBE = r"""
     $('guardar').click();
     $('exportar').click();
     check('preserve-editor-text', await exported.text() === JSON.stringify(preserved));
+    window.confirm = () => true;
+    const row = preserved.records[0];
+    const batch = ids => JSON.stringify({schema_version: 1, records: ids.map(id => ({...row, id}))});
+    $('modo-importacao').value = 'replace';
+    await load(batch([2, 4]));
+    $('modo-importacao').value = 'append';
+    await load(batch([2, 4, 7]));
+    $('exportar').click();
+    const merged = JSON.parse(await exported.text());
+    check('append-fills-gaps', merged.records.map(item => item.id).join(',') === '2,4,1,3,5');
   } catch (error) {
     outcomes.push('ERROR: ' + error.message);
   }
@@ -249,7 +271,8 @@ class WorkspaceNotebookTests(unittest.TestCase):
                 browser.confirm_workspace_browser()
                 tools = browser.open(page, width=360, height=800)
                 self.assertEqual(tools.evaluate(PROBE, await_promise=True), [
-                    'create-and-text', 'edit', 'filter', 'search', 'export',
+                    'create-and-text', 'edit', 'filter', 'extend-search',
+                    'replace-search', 'shorten-search', 'search', 'export',
                     'invalid-preserves', 'cancel-import', 'remove', 'roundtrip',
                     'duplicate', 'size', 'append-cancel', 'append-remaps-id',
                     'bulk-cancel', 'bulk-visible-only', 'bulk-draft-preserved',
@@ -259,8 +282,8 @@ class WorkspaceNotebookTests(unittest.TestCase):
                     'replace-history', 'undo-replace', 'redo-replace',
                     'history-bounded', 'redo-bounded', 'duplicate-key',
                     'fractional-version', 'fractional-id', 'isolated-surrogate',
-                    'multiline-title', 'cr-in-objective', 'empty-bom-title',
-                    'preserve-editor-text',
+                    'multiline-title', 'cr-in-objective', 'vertical-tab', 'empty-bom-title',
+                    'preserve-editor-text', 'append-fills-gaps',
                 ])
                 self.assertTrue(tools.evaluate(
                     'document.documentElement.scrollWidth <= '

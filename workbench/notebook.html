@@ -389,14 +389,13 @@ small { display: block; }
     && keys.every(key => Object.prototype.hasOwnProperty.call(obj, key));
   const validText = (value, limit, required) => typeof value === 'string'
     && value.length <= limit && (!required || value.trim().length > 0)
-    && !/[\u0000-\u0008\u000b\u000c\u000d\u000e-\u001f\u007f]/.test(value)
-    && !/[\uD800-\uDFFF]/u.test(value);
+    && !/[\u0000-\u0008\u000b-\u001f\u007f\uD800-\uDFFF]/u.test(value);
   // JSON.parse valida a gramática; uma segunda passagem lexical rejeita
   // chaves repetidas e números não inteiros antes de aceitar o objeto.
   // O token de string consome escapes completos, mesmo com ':' ou '{' no texto.
   function strictJSON(text) {
     const data = JSON.parse(text);
-    const tokens = /"(?:[^"\\]|\\[\s\S])*"|[{}\[\]:,]|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/g;
+    const tokens = /"(?:[^"\\]|\\[\s\S])*"|[{}\[\]]|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
     const colon = /[ \t\r\n]*:/y;
     const stack = [];
     let match;
@@ -408,7 +407,8 @@ small { display: block; }
       else if (token[0] === '"') {
         colon.lastIndex = tokens.lastIndex;
         if (colon.test(text)) {
-          const key = JSON.parse(token);
+          // As chaves com escapes precisam de descodificação para detetar duplicados.
+          const key = token.includes('\\') ? JSON.parse(token) : token.slice(1, -1);
           const keys = stack[stack.length - 1];
           if (keys.has(key)) throw new Error('Chave JSON repetida.');
           keys.add(key);
@@ -420,6 +420,8 @@ small { display: block; }
     }
     return data;
   }
+  // Só reutilizar cópias imutáveis validadas neste caderno.
+  const validatedRecords = new WeakSet();
   function checked(data) {
     if (!exact(data, ['schema_version', 'records']) || data.schema_version !== 1
         || !Array.isArray(data.records) || data.records.length > MAX_RECORDS) {
@@ -427,6 +429,10 @@ small { display: block; }
     }
     const ids = new Set();
     return data.records.map(record => {
+      if (validatedRecords.has(record) && !ids.has(record.id)) {
+        ids.add(record.id);
+        return record;
+      }
       if (!exact(record, ['id', 'title', 'state', 'objective', 'notes'])
           || !Number.isSafeInteger(record.id) || record.id < 1 || record.id > 1000000000
           || ids.has(record.id) || !validText(record.title, 100, true)
@@ -436,15 +442,24 @@ small { display: block; }
         throw new Error('Registo inválido ou identificador repetido.');
       }
       ids.add(record.id);
-      return {id: record.id, title: record.title, state: record.state,
-        objective: record.objective, notes: record.notes};
+      const copy = Object.freeze({id: record.id, title: record.title, state: record.state,
+        objective: record.objective, notes: record.notes});
+      validatedRecords.add(copy);
+      return copy;
     });
   }
+  // As edições substituem o array. Guardar só a última versão validada, sem reter o array.
+  let serializedVersions = new WeakMap();
   function serialized(items) {
+    const cached = serializedVersions.get(items);
+    if (cached !== undefined) return cached;
     const text = JSON.stringify({schema_version: 1, records: items});
-    if (new TextEncoder().encode(text).length > MAX_BYTES) {
+    // Cada unidade UTF-16 ocupa no máximo três bytes em UTF-8.
+    if (text.length > MAX_BYTES ||
+        (text.length * 3 > MAX_BYTES && new TextEncoder().encode(text).length > MAX_BYTES)) {
       throw new Error('Caderno excede o limite de 128 KiB.');
     }
+    serializedVersions = new WeakMap([[items, text]]);
     return text;
   }
   function draft() {
@@ -479,38 +494,94 @@ small { display: block; }
     button.addEventListener('click', callback);
     return button;
   }
-  function visibleRecords() {
-    const query = $('pesquisa').value.toLocaleLowerCase('pt-PT');
-    const filter = $('filtro').value;
-    return records.filter(record =>
-      (!filter || record.state === filter) &&
-      [record.title, record.objective, record.notes].some(
-        value => value.toLocaleLowerCase('pt-PT').includes(query)));
+  // A edição e o histórico substituem os registos. Não reter versões descartadas.
+  const searchFields = new WeakMap();
+  function matchesQuery(record, query) {
+    if (!query) return true;
+    let fields = searchFields.get(record);
+    if (!fields) {
+      fields = [record.title, record.objective, record.notes].map(
+        value => value.toLocaleLowerCase('pt-PT'));
+      searchFields.set(record, fields);
+    }
+    return fields.some(value => value.includes(query));
   }
-  function nextId(used) {
+  let lastSearch = null;
+  let previousSearch = null;
+  function visibleRecords() {
+    const input = $('pesquisa').value;
+    const filter = $('filtro').value;
+    if (lastSearch && lastSearch.records === records &&
+        lastSearch.filter === filter && lastSearch.input === input) return lastSearch.results;
+    const query = input ? input.toLocaleLowerCase('pt-PT') : '';
+    if (!filter && !query) {
+      previousSearch = lastSearch = null;
+      return records;
+    }
+    // Ao prolongar a pesquisa só os resultados anteriores podem corresponder.
+    // Ao apagar texto, recuperar a pesquisa anterior sem percorrer o caderno.
+    if (previousSearch && previousSearch.records === records &&
+        previousSearch.filter === filter && previousSearch.query === query) {
+      [lastSearch, previousSearch] = [previousSearch, lastSearch];
+      return lastSearch.results;
+    }
+    // Um filtro de estado pode restringir uma pesquisa sem filtro anterior.
+    const reusable = search => search && search.records === records &&
+      (!search.filter || search.filter === filter) && query.startsWith(search.query);
+    const cached = reusable(lastSearch) ? lastSearch :
+      reusable(previousSearch) ? previousSearch : null;
+    const sameText = cached && query === cached.query;
+    if (sameText && cached.filter === filter) return cached.results;
+    const source = cached ? cached.results : records;
+    const checkState = filter && !cached?.filter;
+    const results = [];
+    for (const record of source) {
+      if (checkState && record.state !== filter) continue;
+      if (!query || sameText || matchesQuery(record, query)) results.push(record);
+    }
+    previousSearch = lastSearch && lastSearch.records === records ? lastSearch : null;
+    lastSearch = {records, filter, input, query, results};
+    return results;
+  }
+  function createIdAllocator(items) {
+    const used = new Set();
+    for (const record of items) used.add(record.id);
     let id = 1;
-    while (used.has(id)) id++;
-    used.add(id);
-    return id;
+    return () => {
+      while (used.has(id)) id++;
+      return id++;
+    };
   }
   function updateCount(id, text) {
     // Evitar repetir o mesmo anúncio sempre que se escreve na pesquisa.
     if ($(id).textContent !== text) $(id).textContent = text;
   }
-  function render() {
-    const visible = visibleRecords();
+  // As pesquisas não alteram a coleção. Recalcular ao editar, importar ou desfazer.
+  const summaries = new WeakMap();
+  function recordSummary(records) {
+    if (summaries.has(records)) return summaries.get(records);
     const counts = new Map(Array.from(STATES.keys(), state => [state, 0]));
     for (const record of records) counts.set(record.state, counts.get(record.state) + 1);
-    updateCount('resumo', 'Caderno completo: ' + Array.from(counts,
-      ([state, count]) => STATES.get(state) + ': ' + count).join(' · '));
+    const summary = 'Caderno completo: ' + Array.from(counts,
+      ([state, count]) => STATES.get(state) + ': ' + count).join(' · ');
+    summaries.set(records, summary);
+    return summary;
+  }
+  let renderedRecords = null;
+  function render() {
+    const visible = visibleRecords();
+    updateCount('resumo', recordSummary(records));
     if (!visible.length && $('lote').contains(document.activeElement)) $('pesquisa').focus();
     $('lote').hidden = visible.length === 0;
     $('alterar-lote').disabled = visible.length === 0 || importing;
     historyButtons();
     updateCount('contagem', '(' + visible.length + '/' + records.length + ')');
+    if (renderedRecords === visible) return;
+    if (renderedRecords && renderedRecords.length === visible.length &&
+        visible.every((record, index) => record === renderedRecords[index])) return;
     const list = $('lista');
-    list.replaceChildren();
-    if (!visible.length) list.append(node('p', 'Sem registos para apresentar.'));
+    const fragment = document.createDocumentFragment();
+    if (!visible.length) fragment.append(node('p', 'Sem registos para apresentar.'));
     for (const record of visible) {
       const item = document.createElement('article');
       item.append(node('h3', record.title), node('p', STATES.get(record.state)),
@@ -533,8 +604,10 @@ small { display: block; }
       }
       buttons.append(editButton, remove);
       item.append(buttons);
-      list.append(item);
+      fragment.append(item);
     }
+    list.replaceChildren(fragment);
+    renderedRecords = visible;
   }
   function revealControl(field) {
     if (field.matches(':focus-visible') && field.offsetHeight < document.documentElement.clientHeight) {
@@ -572,8 +645,8 @@ small { display: block; }
     try {
       let id = editing;
       if (id === null) {
-        const used = new Set(records.map(record => record.id));
-        id = nextId(used);
+        const allocate = createIdAllocator(records);
+        id = allocate();
       }
       const record = {id, title: $('titulo').value, state: $('fase').value,
         objective: $('objetivo').value, notes: $('notas').value};
@@ -606,8 +679,10 @@ small { display: block; }
     if (draft()) { status('Guardar ou cancelar a edição antes de alterar o lote.', 'registos'); return; }
     const state = $('estado-lote').value;
     if (!STATES.has(state)) return;
-    const ids = new Set(visibleRecords().filter(record => record.state !== state)
-      .map(record => record.id));
+    const ids = new Set();
+    for (const record of visibleRecords()) {
+      if (record.state !== state) ids.add(record.id);
+    }
     if (!ids.size) { status('Nenhum estado necessita de alteração.', 'registos'); return; }
     if (!confirm('Alterar o estado de ' + ids.size + ' registo(s) visíveis para '
         + STATES.get(state) + '?')) return;
@@ -689,9 +764,9 @@ small { display: block; }
         if (records.length + candidate.length > MAX_RECORDS) {
           throw new Error('Demasiados registos.');
         }
-        const used = new Set(records.map(record => record.id));
+        const allocate = createIdAllocator(records);
         const combined = checked({schema_version: 1, records: [
-          ...records, ...candidate.map(record => ({...record, id: nextId(used)}))
+          ...records, ...candidate.map(record => ({...record, id: allocate()}))
         ]});
         serialized(combined);
         if (!confirm('Acrescentar ' + candidate.length + ' registo(s) com novos identificadores?')) {
