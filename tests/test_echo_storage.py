@@ -176,6 +176,40 @@ class EchoStorageTests(unittest.TestCase):
                 else:
                     self.assertEqual(runtime.stdout.getvalue(), "")
 
+    def test_ntfs_area_checks_external_parent_before_creation_and_cleanup(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space, ntfs_probe as probe, volume_windows
+
+        original = volume_windows.Directory("fixture", 123, 1)
+        runtime = SimpleNamespace(platform="win32", exception=sys.exception)
+        for stage in ("before", "after", "stable"):
+            for changed in (original._replace(guid="other"), original._replace(serial=456),
+                            original._replace(index=2)):
+                with self.subTest(stage=stage, changed=changed), tempfile.TemporaryDirectory() as parent:
+                    folder = Path(parent).resolve()
+                    volume = probe.Volume(folder, "\\\\?\\Volume{fixture}\\", 32 * 1024 * 1024,
+                                          4096, 123, (123, 1))
+                    current = changed if stage == "before" else original
+
+                    def directory(path):
+                        self.assertEqual(path, folder)
+                        return nullcontext(current)
+
+                    with (patch.object(space, "sys", runtime), patch.object(space.Site, "empty"),
+                          patch.object(volume_windows, "directory", side_effect=directory),
+                          nullcontext() if stage == "stable" else self.assertRaises(ObservationError),
+                          space.area(tmpfs=False, volume=volume)):
+                        self.assertNotEqual(stage, "before")
+                        if stage == "after":
+                            current = changed
+                    if stage == "after":
+                        for root in (folder / "shared", folder / "contender" / "shared"):
+                            self.assertEqual(set(os.listdir(root)), {"slots", "delivery"})
+                    else:
+                        self.assertEqual(os.listdir(folder), [])
+
     def test_queue_cleanup_preserves_children_under_replaced_storage(self):
         from unittest.mock import patch
         from tests.fixtures import delivery_space as space

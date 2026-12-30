@@ -266,18 +266,24 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
     with ExitStack() as stack:
         owned: dict[Path, Identity] = {}
 
+        def check_parent(path: Path) -> None:
+            if path.parent in owned:
+                check_chain(path.parent)
+            elif volume is not None and path.parent == volume.folder:
+                # A raiz externa nunca pertence à lista de remoção.
+                volume.check_folder()
+
         def check_chain(path: Path) -> None:
             # Mover os filhos originais para outra raiz conserva os seus índices.
             # Conferir primeiro os antecessores criados por esta prova.
-            if path.parent in owned:
-                check_chain(path.parent)
+            check_parent(path)
             require(_identity(path, directory=True) == owned[path])
 
         def own(path: Path, *, new: bool = True) -> Path:
-            if path.parent in owned:
-                check_chain(path.parent)
+            check_parent(path)
             if new:
                 path.mkdir(mode=0o700)
+                check_parent(path)
             owned[path] = _identity(path, directory=True)
 
             def release(error_type, error, traceback) -> None:

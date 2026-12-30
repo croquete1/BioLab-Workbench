@@ -100,12 +100,21 @@ class Volume:
     extra: int
     identity: tuple[int, int]
 
+    def _confirm(self, site) -> None:
+        require(self.native == "\\\\?\\Volume{" + site.guid + "}\\")
+        require((site.serial, site.index) == self.identity)
+
+    def check_folder(self) -> None:
+        from tests.fixtures import volume_windows
+
+        with volume_windows.directory(self.folder) as site:
+            self._confirm(site)
+
     def check(self, *, expected_free: int) -> None:
         from tests.fixtures import extent_windows as files, volume_windows
 
         with volume_windows.directory(self.folder) as site:
-            require(self.native == "\\\\?\\Volume{" + site.guid + "}\\")
-            require((site.serial, site.index) == self.identity)
+            self._confirm(site)
             total, free, cluster = _query(self.native)
             require((total, cluster) == (self.total, self.cluster))
             require(expected_free in (0, SIZE, CAPACITY))
