@@ -20,6 +20,8 @@ COMMON = {
     'doc:biolab_core': frozenset((
     )),
     'src/lib.rs': frozenset((
+        'queue::fixture::retirement::only_the_original_disposable_pair_can_be_retired_after_owner_exit',
+        'queue::fixture::retirement::replacement_or_extra_entry_prevents_the_first_removal',
         'queue::scratch::allocation::tests::the_active_delivery_counts_once_and_cannot_reuse_an_identity_or_another_volume',
         'queue::scratch::echo::watch::native::tests::a_ready_extent_needs_the_original_volume_a_distinct_index_and_exact_allocation',
         'queue::scratch::echo::watch::native::tests::a_valid_receipt_for_another_end_or_another_delivery_never_confirms_the_tree',

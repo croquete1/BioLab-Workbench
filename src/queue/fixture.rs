@@ -5,6 +5,8 @@
 mod contract;
 mod custodian;
 mod observation;
+#[cfg(test)]
+mod retirement;
 mod review;
 
 pub(super) use contract::{echo_request, match_descriptor, LAST_FIXTURE_JOB};

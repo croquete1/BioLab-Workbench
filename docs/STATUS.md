@@ -11,6 +11,8 @@ Atualizado a 2026-12-30. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ## Fase atual: F02 — Núcleo local e isolamento
 
+F02.2 · O PR #597 acrescenta uma [prova física com supervisor externo](QUEUE-RECOVERY.md#prova-física-com-supervisor-externo) para duas saídas sintéticas após morte do único produtor. Os mínimos Rust passam a 705 sucessos Linux e 702 Windows por bateria. A prova limita-se a uma raiz privada com referências conservadas antes da falha. Não autoriza remover áreas antigas sem prova anterior, nem ativa limpeza no produto. Continuam pendentes a revisão independente e a aprovação do percurso de destino.
+
 F02.2 · O PR #597 suspende novos arranques na fila registada quando perde uma guarda ou herda associações noutra abertura. A [recuperação](QUEUE-RECOVERY.md#perda-de-todas-as-guardas-de-áreas-com-nome) mantém a inspeção e as decisões administrativas. Testa a retoma após libertação completa e a recusa quando resta uma área sem guarda. Falta a resolução física independente das áreas antigas. Na publicação A2, a verificação do destino passa a distinguir ausência de falha de leitura. O erro nativo Windows 0xC0000005 observado no commit `dcc030ba` continua sem causa confirmada.
 
 F02.2 · O PR #597 acrescenta a perda sucessiva da testemunha e do dono com observador externo. Testa também o cancelamento após interrupção com escrita parcial, cancelamento anterior ou área já removida. A decisão anterior deixa de ser válida e os dados remanescentes ficam preservados. Falta resolver as áreas pendentes quando nenhuma guarda sobrevive, com revisão independente e aprovação humana.

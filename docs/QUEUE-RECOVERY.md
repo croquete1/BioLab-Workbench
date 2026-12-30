@@ -166,6 +166,14 @@ Cada página mostra até 128 tentativas com mudança de estado ou do passo de in
 
 ### Perda de todas as guardas de áreas com nome
 
+#### Prova física com supervisor externo
+
+A [prova Rust](../src/queue/fixture/retirement.rs) cria uma sessão privada descartável antes de lançar o único produtor sintético, sem descendentes. Enquanto o filho ainda detém a fila, o supervisor conserva referências abertas à pasta, ao bloqueio, ao documento, à raiz, às duas áreas, aos marcadores e às saídas. Conhece previamente os dois conteúdos permitidos, incluindo o prefixo da escrita interrompida. Nenhum destes dados vem de uma instrução do produtor.
+
+Depois de terminar e recolher o filho pelo identificador original do processo, o supervisor verifica o documento anterior à reabertura e os dois cancelamentos explícitos. Confere o lote completo antes da primeira remoção. Recusa saída incerta, tentativa ainda interrompida, objeto trocado, bytes diferentes ou entrada adicional. Retira cada ficheiro identificado e só depois a pasta vazia. Confirma a ausência física antes de retirar as duas associações numa publicação. A reabertura tem de preservar as chaves, as tentativas e os cancelamentos.
+
+Este percurso só é compilado nos testes. Não acrescenta uma operação de limpeza à CLI. A bancada pressupõe diretórios privados estáveis, sem outros escritores. Se falhar uma remoção, não existe reversão física. Preservar os restos e o registo para revisão. Uma sessão antiga sem referências externas anteriores à perda continua sem prova de posse. O procedimento abaixo aplica-se a essas sessões.
+
 **Suspensão de arranques.** Na fila registada, cada tentativa iniciada conserva um sinal de vida privado na sua guarda. A fila retém apenas uma referência fraca por tarefa e o número da tentativa. Antes de preparar novas áreas, recusa o lote inteiro com `CustodyRequired` se alguma associação pendente não tiver esse sinal na abertura atual. A verificação é pontual e não prova a saída de processos. A fila simples e as saídas transitórias mantêm os respetivos contratos.
 
 Uma reabertura começa sem sinais. As guardas originais sobreviventes continuam a poder reconciliar as suas próprias tentativas com novas observações. Mesmo um trabalho já recolocado na fila aguarda a libertação das restantes associações herdadas. Sem a guarda original, a associação permanece registada e o arranque continua suspenso após cancelamento e reabertura. Não há migração do TSV, adoção de pastas ou alteração das saídas. Versões anteriores do programa não aplicam esta suspensão.
