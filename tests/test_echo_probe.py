@@ -18,6 +18,64 @@ FRAME = (b"contract\t1\nrequest_id\t17\nadapter_id\tfixture-adapter\nadapter_ver
 
 
 class EchoProbeTests(unittest.TestCase):
+    def test_profile_owner_failure_never_receives_release_before_readiness(self):
+        from unittest.mock import MagicMock
+        from tests.fixtures import echo_profile as profile
+
+        for nonce, status in [(b"", 24), (b"x", None), (b"x" * profile.NONCE_BYTES, 24)]:
+            owner = MagicMock()
+            owner.poll.return_value = status
+            owner.wait.return_value = 24
+            owner.stdin.write.side_effect = [1, BrokenPipeError()]
+            with self.subTest(length=len(nonce)), patch.object(profile.subprocess, "Popen") as start, \
+                    patch.object(profile, "_receive", return_value=nonce), patch.object(profile, "observe") as observe:
+                start.return_value.__enter__.return_value = owner
+                with self.assertRaises(limits.ObservationError):
+                    with profile.disposable():
+                        self.fail("perfil sem confirmação")
+                observe.assert_not_called()
+                owner.stdin.write.assert_called_once_with(b"P")
+                owner.stdin.close.assert_called_once()
+                owner.wait.assert_called_once_with(timeout=8)
+
+    def test_profile_release_failure_still_closes_and_waits(self):
+        from unittest.mock import MagicMock
+        from tests.fixtures import echo_profile as profile
+
+        for result in (0, None, BrokenPipeError()):
+            owner = MagicMock()
+            owner.stdin.write.side_effect = [result]
+            owner.wait.return_value = 0
+            with self.subTest(result=result), patch.object(profile, "_receive") as read:
+                with self.assertRaises((BrokenPipeError, limits.ObservationError)):
+                    profile._finish_owner(owner, True)
+                owner.stdin.close.assert_called_once()
+                owner.wait.assert_called_once_with(timeout=8)
+                read.assert_not_called()
+
+    def test_profile_release_requires_receipt_and_physical_removal(self):
+        from contextlib import nullcontext
+        from unittest.mock import MagicMock, call
+        from tests.fixtures import echo_profile as profile
+
+        for receipt in (profile.REMOVED, b"", b"DD"):
+            owner = MagicMock()
+            owner.poll.return_value = None
+            owner.wait.return_value = 0
+            owner.stdin.write.return_value = 1
+            folder = Path("profile/AC")
+            with self.subTest(receipt=receipt), patch.object(profile.subprocess, "Popen") as start, \
+                    patch.object(profile, "_receive", side_effect=[b"x" * profile.NONCE_BYTES, receipt]), \
+                    patch.object(profile, "observe", return_value=nullcontext((1, folder))), \
+                    patch.object(profile, "_require_removed") as removed:
+                start.return_value.__enter__.return_value = owner
+                expected = nullcontext() if receipt == profile.REMOVED else self.assertRaises(limits.ObservationError)
+                with expected, profile.disposable():
+                    pass
+                self.assertEqual(owner.stdin.write.call_args_list, [call(b"P"), call(profile.END)])
+                owner.wait.assert_called_once_with(timeout=8)
+                removed.assert_called_once_with(folder.parent)
+
     def test_delivery_diagnostic_identifies_stage_without_external_text(self):
         from scripts import verify_local_delivery as delivery
 

@@ -1,5 +1,5 @@
 """Custódia do perfil descartável da sonda. Nunca adotar um perfil existente."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import ctypes
 from ctypes import wintypes as w
 import os
@@ -159,31 +159,45 @@ def hold() -> None:
         sys.stdout.buffer.flush()
 
 
+def _finish_owner(owner: subprocess.Popen, ready: bool) -> None:
+    # Sem confirmação inicial, o EOF pede a limpeza sem escrever
+    # num canal já fechado nem mascarar a recusa de criação.
+    try:
+        with closing(owner.stdin) as control:
+            if ready:
+                require(control.write(END) == len(END))
+    finally:
+        status = owner.wait(timeout=8)
+    if ready:
+        require(status == 0)
+        require(_receive(owner.stdout, 2, 1) == REMOVED)
+
+
 @contextmanager
 def disposable():
     env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
     with subprocess.Popen(
         [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), "own"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        env=env, close_fds=True,
+        env=env, close_fds=True, bufsize=0,
     ) as owner:
         root = None
+        ready = False
         try:
-            owner.stdin.write(b"P")
-            owner.stdin.flush()
+            require(owner.stdin.write(b"P") == 1)
             nonce = _receive(owner.stdout, NONCE_BYTES, 7)
-            require(owner.poll() is None)
+            if len(nonce) != NONCE_BYTES or owner.poll() is not None:
+                raise ObservationError("profile owner unavailable before readiness")
+            ready = True
             with observe(nonce) as (sid, folder):
                 root = folder.parent
                 yield sid, folder, owner.pid, nonce
         finally:
-            # Pedir libertação sempre depois do Job e antes de aceitar o eco.
-            owner.stdin.write(END)
-            owner.stdin.close()
-            require(owner.wait(timeout=8) == 0)
-            require(_receive(owner.stdout, 2, 1) == REMOVED)
-            if root is not None:
-                _require_removed(root)
+            try:
+                _finish_owner(owner, ready)
+            finally:
+                if root is not None:
+                    _require_removed(root)
 
 
 if __name__ == "__main__":
