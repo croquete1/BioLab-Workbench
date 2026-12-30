@@ -121,8 +121,12 @@ def _linux() -> Sample:
         values = _linux_values(*(_limit_file(current, name, device)
                                  for name in ('cpu.max', 'memory.max', 'pids.max')))
         identity = (device, os.fstat(current).st_ino)
+        # Os descritores podem continuar válidos depois de o processo mudar
+        # de grupo. Não associar os tetos do grupo anterior ao inventário.
+        if _membership(_read_proc('cgroup', 4096)) != parts:
+            return Sample('unstable')
     if all(value is None for value in values.values()):
-        return Sample('unavailable')
+        return Sample('unavailable', identity=identity)
     return Sample('partial' if None in values.values() else 'observed', values, identity)
 
 
@@ -207,7 +211,8 @@ def _report(before: Sample, snapshot: dict, after: Sample) -> dict:
     sample = before if before == after else Sample('unstable')
     source = {'linux': 'cgroup_v2_current', 'win32': 'windows_job_current'}.get(sys.platform)
     return dict(schema_version=1, scope='local_process_observation', inventory=snapshot,
-                limits=dict(source=source, status=sample.status, values=sample.values),
+                limits=dict(source=source, status=sample.status,
+                            values=None if sample.values is None else sample.values.copy()),
                 parent_limits_verified=False, effective_capacity_verified=False,
                 resources_reserved=False, execution_authorized=False)
 

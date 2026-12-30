@@ -318,6 +318,10 @@ Com a opção, o documento `local_process_observation` v1 contém `inventory` v6
 
 O diagnóstico lê os limites antes e depois do inventário. Em Linux exige uma única hierarquia v2 identificável, montagem visível em `/sys/fs/cgroup`, dispositivo coerente e um percurso sem ligações simbólicas. Recusa percursos ambíguos, componentes fora da lista permitida e profundidade superior a 32. Em Windows consulta o Job Object atual sem criar ou alterar grupos. Não se exportam nomes de grupos, caminhos de pertença ou identidades de diretório.
 
+Em Linux, cada leitura volta a conferir a pertença ao grupo depois de ler os tetos. Uma mudança observada dá `unstable`, sem valores. Mesmo se nenhum teto estiver visível, a comparação das duas leituras conserva internamente a identidade da pasta. Uma mudança revertida entre observações pode passar despercebida. O diagnóstico não constitui uma reserva.
+
+Os resumos em memória, tanto de uma observação original como de um resumo guardado, têm cópias independentes do inventário e dos limites. Alterar um relatório depois da validação não altera os restantes nem a origem. O formato em disco mantém-se.
+
 `observed` descreve uma leitura coerente. `partial` assinala campos em falta ou outro modo de controlo de CPU. `null` significa sem valor reportado e zero permanece zero. `no_job` significa que o processo Windows não está associado a um Job Object. Em `invalid`, `unavailable`, `unsupported` ou `unstable`, não se conservam limites. O consumidor recusa incoerências de tipo, unidade, estado, sistema e autorização. Nem a repetição da leitura nem o resumo de um ficheiro guardado autenticam o ambiente. Os grupos superiores, as outras utilizações, a pressão de memória e a capacidade efetiva continuam fora do âmbito.
 
 Para repetir os testes do contrato em Python, usar `python -B -m unittest tests.test_process_limits tests.test_process_limits_summary`. Só no Windows x64 sem elevação, `python -B -m unittest tests.offline_windows_process_limits` cria um Job Object temporário apenas para o leitor de teste e confere as medições com os limites configurados. Não usa VHDX, rede, adaptadores ou dados científicos.

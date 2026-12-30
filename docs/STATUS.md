@@ -11,6 +11,8 @@ Atualizado a 2026-12-30. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ## Fase atual: F02 — Núcleo local e isolamento
 
+F02.1 · Continuação da #596 após a integração do [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597). As [observações dos limites do processo](METADATA.md#limites-visíveis-do-processo) mantêm os resumos independentes dos dados de origem. Em Linux, a mudança de grupo durante uma leitura invalida os valores. A bateria exige 1008 testes unitários por nome. Continuam por confirmar a capacidade efetiva e a operação com um adaptador real autorizado.
+
 F02.2 · O PR #597 volta a conferir as guardas imediatamente antes da publicação do lote e coordena essa gravação com a destruição das guardas. A [regressão](../src/queue/tracked/identities.rs) perde uma guarda durante a preparação e exige a preservação da fila, da contagem de tentativas e das áreas anteriores. A confirmação de saída e a custódia física continuam separadas.
 
 F02.2 · O comando `check-recovery-hold` no PR #597 volta a conferir a raiz após reler os dois ficheiros de prova. Uma troca de área com nome e marcador copiados invalida a confirmação. O teste passa a ser obrigatório nos dois sistemas, com mínimos de 706 sucessos Linux e 703 Windows. O comando continua sem permissão para remover áreas.

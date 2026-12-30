@@ -29,6 +29,33 @@ def parse(data, fmt='text'):
 
 
 class LimitSummaryTests(unittest.TestCase):
+    def test_validated_readings_are_independent_in_both_directions(self):
+        from scripts import a2_process_limits, process_limits_summary as limits
+
+        for system in ('Linux', 'Windows'):
+            for absent in (False, True):
+                raw = sample(system)
+                if absent:
+                    raw['limits'].update(status='unavailable', values=None)
+                saved = limits.project(raw)
+                expected = copy.deepcopy(saved)
+                verified = limits.validate_projection(saved)
+                for kind, source in [('process', raw), ('process-summary', saved)]:
+                    inventory, ceilings = a2_process_limits.read_inventory(source, kind)
+                    inventory['graphics']['records'].clear()
+                    inventory['cpu']['logical_count'] = 9999
+                    ceilings['status'] = 'invalid'
+                    if not absent:
+                        ceilings['values'].clear()
+                    self.assertEqual(saved, expected)
+                    self.assertEqual(limits.project(raw), expected)
+                raw['limits'].clear()
+                self.assertEqual(saved, expected)
+                saved['limits'].clear()
+                saved['inventory_summary']['cpu'].clear()
+                saved['execution_authorized'] = True
+                self.assertEqual(verified, expected)
+
     def test_linux_quota_is_not_affinity_or_free_ram(self):
         rendered = parse(sample())
         self.assertIn('50000 µs por período de 100000 µs', rendered)

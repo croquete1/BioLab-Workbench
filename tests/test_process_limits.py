@@ -10,6 +10,32 @@ from scripts import process_limits as limits
 
 
 class LinuxLimitsTests(unittest.TestCase):
+    def test_membership_change_discards_reading_even_without_visible_limits(self):
+        from unittest.mock import patch
+
+        def read(end, inode, value):
+            with patch.object(limits, 'os') as system, \
+                    patch.object(limits, '_read_proc', side_effect=[
+                        b'0::/a\n', b'1 2 0:25 / /sys/fs/cgroup ro - cgroup2 cgroup rw\n', end]), \
+                    patch.object(limits, '_limit_file', side_effect=[None, None, value]):
+                system.major.return_value = 0
+                system.minor.return_value = 25
+                system.fstat.return_value.st_dev = 25
+                system.fstat.return_value.st_ino = inode
+                result = limits._linux()
+                self.assertEqual(system.close.call_count, 2)
+                return result
+
+        for value in (None, b'32\n'):
+            self.assertEqual(read(b'0::/b\n', 41, value), limits.Sample('unstable'))
+            first = read(b'0::/a\n', 41, value)
+            self.assertEqual(first.status, 'unavailable' if value is None else 'partial')
+            second = read(b'0::/a\n', 42, value)
+            result = limits._report(first, {}, second)
+            self.assertEqual(result['limits']['status'], 'unstable')
+            self.assertIsNone(result['limits']['values'])
+            self.assertNotIn('identity', result['limits'])
+
     def test_group_and_maxima(self):
         self.assertEqual(limits._membership(b'0::/\n'), [])
         self.assertEqual(limits._membership(b'0::/user.slice/a@b.service\n'),
@@ -93,6 +119,8 @@ class ObservationTests(unittest.TestCase):
         sample = limits.Sample('observed', {'pids_max': 5}, (110000001, 420000002))
         result = limits._report(sample, {'schema_version': 6}, sample)
         self.assertEqual(result['inventory'], {'schema_version': 6})
+        self.assertEqual(result['limits']['values'], {'pids_max': 5})
+        sample.values.clear()
         self.assertEqual(result['limits']['values'], {'pids_max': 5})
         self.assertNotIn('420000002', json.dumps(result))
         for key in ('parent_limits_verified', 'effective_capacity_verified',
