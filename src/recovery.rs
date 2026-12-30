@@ -112,9 +112,10 @@ impl fmt::Debug for ReleasedAttempt {
 /// apenas bytes e um nome declarado. Não entrega o caminho da área.
 #[must_use = "reter no observador até à libertação dos temporários"]
 pub struct CustodiedAttempt {
+    // Primeiro campo a cair, antes da guarda dos ficheiros.
+    registration: Option<crate::queue::AreaRegistration>,
     guard: GuardedAttempt,
     opening: Arc<()>,
-    lifetime: Arc<()>,
 }
 
 #[must_use = "confirmar novamente a árvore nesta abertura da fila"]
@@ -434,7 +435,7 @@ impl Queue {
             owners.push(CustodiedAttempt {
                 guard: GuardedAttempt::prepare(self, job, root, plan)?,
                 opening: Arc::clone(self.opening()),
-                lifetime: Arc::new(()),
+                registration: None,
             });
         }
         for owner in &owners {

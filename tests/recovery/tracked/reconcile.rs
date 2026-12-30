@@ -29,6 +29,19 @@ fn reconcile(
 fn mixed_settlement_retries_in_fifo_discards_partial_output_and_keeps_lost_areas() {
     mixed_settlement(true);
     mixed_settlement(false);
+
+    // A primeira guarda sobrevive à publicação da segunda tentativa.
+    // Ao sair, não pode retirar o registo dessa nova guarda.
+    let (f, mut queue, mut old) = mixed();
+    reconcile(&mut queue, &mut old, [EMPTY; 2]).unwrap();
+    let first = queue.get(1).unwrap().clone();
+    let renewed = queue.start_custodied(&first, &f.areas, plan()).unwrap();
+    drop(old);
+    let third = queue.get(3).unwrap().clone();
+    let _next = queue.start_custodied(&third, &f.areas, plan()).unwrap();
+    assert_eq!(renewed.attempt_id().attempt, 2);
+    assert_eq!(queue.get(3).unwrap().attempts, 1);
+    assert_eq!(f.snapshot().binding_count(), 2);
 }
 
 fn mixed_settlement(lose_last: bool) {

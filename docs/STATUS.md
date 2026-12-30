@@ -11,6 +11,8 @@ Atualizado a 2026-12-30. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ## Fase atual: F02 — Núcleo local e isolamento
 
+F02.2 · O PR #597 volta a conferir as guardas imediatamente antes da publicação do lote e coordena essa gravação com a destruição das guardas. A [regressão](../src/queue/tracked/identities.rs) perde uma guarda durante a preparação e exige a preservação da fila, da contagem de tentativas e das áreas anteriores. A confirmação de saída e a custódia física continuam separadas.
+
 F02.2 · O comando `check-recovery-hold` no PR #597 volta a conferir a raiz após reler os dois ficheiros de prova. Uma troca de área com nome e marcador copiados invalida a confirmação. O teste passa a ser obrigatório nos dois sistemas, com mínimos de 706 sucessos Linux e 703 Windows. O comando continua sem permissão para remover áreas.
 
 F02.2 · O PR #597 acrescenta uma [prova física com supervisor externo](QUEUE-RECOVERY.md#prova-física-com-supervisor-externo) para duas saídas sintéticas após morte do único produtor. Os mínimos Rust passam a 705 sucessos Linux e 702 Windows por bateria. A prova limita-se a uma raiz privada com referências conservadas antes da falha. Não autoriza remover áreas antigas sem prova anterior, nem ativa limpeza no produto. Continuam pendentes a revisão independente e a aprovação do percurso de destino.

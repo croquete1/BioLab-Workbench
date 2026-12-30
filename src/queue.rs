@@ -21,12 +21,12 @@ pub use review::{AreaReview, AreaStatus, AttemptInfo, RecoveryReport};
 pub(crate) use storage::StorageSite;
 pub use storage::{inspect_tracked_bindings, ReopeningReview};
 use storage::{OpenMode, Storage};
-pub(crate) use tracked::Binding;
 use tracked::Tracking;
 pub use tracked::{
     check_tracked_reopening, review_tracked_bindings, BindingConflict, BindingReview,
     StorageGroups, TrackedSnapshot, MAX_TRACKED_BYTES, MAX_TRACKED_PAIR_BYTES,
 };
+pub(crate) use tracked::{AreaRegistration, Binding};
 
 use crate::{exchange::Status, valid_identifier};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -354,8 +354,8 @@ impl From<io::Error> for QueueError {
 pub struct Queue {
     path: PathBuf,
     storage: Storage,
-    // Só a guarda desta abertura mantém vivo o sinal. Nunca o serializar.
-    live_areas: HashMap<u64, (u32, std::sync::Weak<()>)>,
+    // O registo pertence a uma só abertura. Nunca o serializar.
+    live_areas: Arc<std::sync::Mutex<HashMap<u64, u32>>>,
     // A alocação sobrevive só enquanto houver observações desta abertura.
     // Nem reabrir o mesmo TSV permite reaproveitar uma confirmação anterior.
     opening: Arc<()>,
@@ -591,7 +591,7 @@ impl Queue {
             path,
             storage,
             opening: Arc::new(()),
-            live_areas: HashMap::new(),
+            live_areas: Arc::default(),
             jobs,
             keys,
             queued,

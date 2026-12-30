@@ -133,7 +133,7 @@ impl Queue {
             for owner in &mut owners {
                 owner.guard.workspace.defer_cleanup();
                 if self.is_tracked() {
-                    self.note_live_area(&owner.guard.running, &owner.lifetime);
+                    owner.registration = Some(self.note_live_area(&owner.guard.running));
                 }
             }
         }

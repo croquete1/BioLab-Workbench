@@ -10,9 +10,29 @@ use super::{
 };
 use crate::workspace::directory_id;
 use crate::workspace::inventory::{valid_attempt_name, AreaStamp, FileId};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::{Arc, Mutex, Weak};
+
+/// A guarda retira a sua tentativa antes de libertar o inventário físico.
+/// Uma guarda antiga pode sobreviver à retoma ou à própria abertura.
+pub(crate) struct AreaRegistration {
+    registry: Weak<Mutex<HashMap<u64, u32>>>,
+    id: u64,
+    attempt: u32,
+}
+
+impl Drop for AreaRegistration {
+    fn drop(&mut self) {
+        if let Some(registry) = self.registry.upgrade() {
+            let mut active = registry.lock().unwrap_or_else(|e| e.into_inner());
+            if active.get(&self.id) == Some(&self.attempt) {
+                active.remove(&self.id);
+            }
+        }
+    }
+}
 
 const PREFIX: &str = "biolab-tracked-queue\t1\t";
 const SEPARATOR: &str = "\n---\n";
@@ -342,9 +362,28 @@ impl Queue {
         }
     }
 
-    pub(crate) fn note_live_area(&mut self, job: &Job, token: &std::sync::Arc<()>) {
+    pub(crate) fn note_live_area(&self, job: &Job) -> AreaRegistration {
         self.live_areas
-            .insert(job.id, (job.attempts, std::sync::Arc::downgrade(token)));
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(job.id, job.attempts);
+        AreaRegistration {
+            registry: Arc::downgrade(&self.live_areas),
+            id: job.id,
+            attempt: job.attempts,
+        }
+    }
+
+    fn require_live_areas(&self, active: &HashMap<u64, u32>) -> Result<(), QueueError> {
+        if self.tracking().is_some_and(|tracking| {
+            tracking
+                .areas
+                .iter()
+                .any(|(id, binding)| active.get(id) != Some(&binding.attempt))
+        }) {
+            return Err(QueueError::CustodyRequired);
+        }
+        Ok(())
     }
 
     pub(crate) fn check_prefix<'a>(
@@ -358,15 +397,12 @@ impl Queue {
         // Uma associação herdada ou sem guarda suspende novos arranques
         // nesta raiz. Um cancelamento não é uma libertação. A presença do
         // sinal também não dá permissão para limpar nem prova a saída.
-        if expected.len() != 0
-            && self.tracking().is_some_and(|tracking| {
-                tracking.areas.iter().any(|(id, binding)| {
-                    !matches!(self.live_areas.get(id), Some((attempt, token))
-                    if *attempt == binding.attempt && token.strong_count() != 0)
-                })
-            })
-        {
-            return Err(QueueError::CustodyRequired);
+        if expected.len() != 0 && self.is_tracked() {
+            let active = self
+                .live_areas
+                .lock()
+                .map_err(|_| QueueError::CustodyRequired)?;
+            self.require_live_areas(&active)?;
         }
         let mut queued = self.queued.iter();
         for job in expected {
@@ -411,6 +447,14 @@ impl Queue {
             }
         }
         if let Some(id) = last_id {
+            // A preparação pode demorar. Serializar a conferência final e
+            // a publicação com a perda de qualquer guarda anterior.
+            if tracking.is_some() {
+                let registry = Arc::clone(&self.live_areas);
+                let active = registry.lock().map_err(|_| QueueError::CustodyRequired)?;
+                self.require_live_areas(&active)?;
+                return self.commit_prefix(id, tracking);
+            }
             self.commit_prefix(id, tracking)?;
         }
         Ok(())

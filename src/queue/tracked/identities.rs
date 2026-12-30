@@ -201,6 +201,7 @@ fn a_new_batch_cannot_claim_an_existing_object_or_any_part_of_its_storage() {
     queue
         .start_bound(std::iter::once((1, root, Some(&first))))
         .unwrap();
+    let first_guard = queue.note_live_area(queue.get(1).unwrap());
     let started = fs::read(&path).unwrap();
     let mut other = second.clone();
     other.stamp.directory = first.stamp.marker;
@@ -216,5 +217,26 @@ fn a_new_batch_cannot_claim_an_existing_object_or_any_part_of_its_storage() {
         .jobs()
         .iter()
         .all(|job| job.state == State::Running && job.attempts == 1));
+    assert!(a.path().is_dir() && b.path().is_dir());
+    let _second_guard = queue.note_live_area(queue.get(2).unwrap());
+    let id = queue.submit("c", "fixture").unwrap();
+    let before_loss = fs::read(&path).unwrap();
+    assert!(queue
+        .check_prefix(std::iter::once(queue.get(id).unwrap()))
+        .unwrap());
+    let c = TaskWorkspace::create(&areas, "attempt").unwrap();
+    let third = make_binding(&c);
+    // Perda depois da conferência inicial, durante a preparação do lote.
+    let prepared = std::iter::once_with(|| {
+        drop(first_guard);
+        (id, root, Some(&third))
+    });
+    assert!(matches!(
+        queue.start_bound(prepared),
+        Err(QueueError::CustodyRequired)
+    ));
+    assert_eq!(fs::read(&path).unwrap(), before_loss);
+    let waiting = queue.get(id).unwrap();
+    assert_eq!((waiting.state, waiting.attempts), (State::Queued, 0));
     assert!(a.path().is_dir() && b.path().is_dir());
 }
