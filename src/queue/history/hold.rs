@@ -3,6 +3,7 @@
 //! cria um recibo de limpeza ou de libertação.
 use super::{capture::preview, chain, files::Input, ChainRelation, HistoryError, RecoveryHistory};
 use crate::queue::{State, MAX_ATTEMPTS, MAX_JOBS, MAX_JOB_ID};
+use crate::workspace::inventory::{review_root, FileId, ReviewScan};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -44,7 +45,8 @@ pub fn check_recovery_hold(
 
     let queue = preview(path)?;
     queue.check_root(root).map_err(|_| Unavailable)?;
-    let id = queue.tracking().ok_or(Unavailable)?.root;
+    let tracking = queue.tracking().ok_or(Unavailable)?;
+    let id = tracking.root;
     let before = Input::outside(reference, id)?;
     let after = Input::outside(evidence, id)?;
     let (previous, prefix) = RecoveryHistory::decode(&before.bytes)?;
@@ -56,7 +58,18 @@ pub fn check_recovery_hold(
         return Err(HoldConflict);
     }
     let hold = history.associations_since(previous.steps.len(), &expected)?;
-    let observed = history.inspect_locked(&queue, root)?;
+    let root = std::path::absolute(root).map_err(|_| Unavailable)?;
+    queue
+        .check_document()
+        .map_err(|_| HistoryError::CurrentChanged)?;
+    let scan = review_root(&root, id).map_err(|_| Unavailable)?;
+    let observed = history.inspect_locked(&queue, || {
+        Ok(crate::queue::review::describe_scan(
+            queue.jobs(),
+            tracking,
+            scan.inventory.clone(),
+        ))
+    })?;
     let local = observed.local().ok_or(Unavailable)?;
     if local.matching != hold.retained_bindings
         || local.attention != 0
@@ -66,13 +79,70 @@ pub fn check_recovery_hold(
     {
         return Err(HistoryError::UnresolvedAreas);
     }
-    before.verify(id)?;
-    after.verify(id)?;
-    queue.check_root(root).map_err(|_| Unavailable)?;
+    confirm_inventory(&root, id, &scan, || {
+        before.verify(id)?;
+        after.verify(id)?;
+        Ok(())
+    })?;
+    queue.check_root(&root).map_err(|_| Unavailable)?;
     queue
         .check_document()
         .map_err(|_| HistoryError::CurrentChanged)?;
     Ok(hold)
+}
+
+// Conservar as referências apenas depois de excluir entradas alheias.
+// As leituras das duas capturas podem demorar. Uma alteração observada
+// nesse intervalo invalida o relatório, mesmo com as mesmas contagens.
+fn confirm_inventory(
+    root: &Path,
+    id: FileId,
+    first: &ReviewScan,
+    verify_inputs: impl FnOnce() -> Result<(), HistoryError>,
+) -> Result<(), HistoryError> {
+    let _references = first.retain(root, id).map_err(|_| Unavailable)?;
+    verify_inputs()?;
+    if review_root(root, id).map_err(|_| Unavailable)? != *first {
+        return Err(HistoryError::UnresolvedAreas);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_replaced_area_during_archive_verification_invalidates_the_hold() {
+    use crate::workspace::{directory_id, TaskWorkspace, OWNER_MARKER};
+    use std::fs;
+
+    let session = TaskWorkspace::create(&std::env::temp_dir(), "hold").unwrap();
+    let root = session.path().join("areas");
+    fs::create_dir(&root).unwrap();
+    let id = directory_id(&root).unwrap();
+    let original = TaskWorkspace::create(&root, "attempt").unwrap();
+    let area = original.path();
+    let parked = session.path().join("saved");
+    let first = review_root(&root, id).unwrap();
+    assert_eq!(first.inventory.candidates.len(), 1);
+    confirm_inventory(&root, id, &first, || Ok(())).unwrap();
+    assert_eq!(
+        confirm_inventory(&root, id, &first, || Err(HistoryError::InputChanged)),
+        Err(HistoryError::InputChanged)
+    );
+    let result = confirm_inventory(&root, id, &first, || {
+        fs::rename(area, &parked).unwrap();
+        fs::create_dir(area).unwrap();
+        fs::copy(parked.join(OWNER_MARKER), area.join(OWNER_MARKER)).unwrap();
+        Ok(())
+    });
+    assert_eq!(result, Err(HistoryError::UnresolvedAreas));
+    assert_eq!(
+        fs::read(area.join(OWNER_MARKER)).unwrap(),
+        fs::read(parked.join(OWNER_MARKER)).unwrap()
+    );
+    fs::remove_file(area.join(OWNER_MARKER)).unwrap();
+    fs::remove_dir(area).unwrap();
+    fs::rename(parked, area).unwrap();
+    original.finish().unwrap();
+    session.finish().unwrap();
 }
 
 impl RecoveryHistory {
