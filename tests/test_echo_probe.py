@@ -187,6 +187,78 @@ class EchoProbeTests(unittest.TestCase):
                         for case, row in zip(delivery.Case, rows, strict=True):
                             self.assertIn(f"{case.value} {quota}=2097152 ", row)
 
+    def test_capture_standard_pair_preserves_streams_and_refuses_reuse(self):
+        from scripts import capture_delivery_evidence as capture, check_delivery_evidence as evidence
+
+        sha = "ab" * 20
+        with tempfile.TemporaryDirectory() as parent:
+            root = Path(parent).resolve()
+            target = root / "build"
+            target.mkdir()
+            for platform, quota, process in (("win32", "aplicação-Windows", "Job=0"),
+                                             ("linux", "reservas", "waitpid=ECHILD")):
+                data = "".join(f"F02 integração {case} {quota}=2097152 {process} reabertura=ok\n"
+                               for case in evidence.CASES).encode()
+
+                def run(command, **options):
+                    self.assertEqual(command[1:-1], ["-I", "-S", "-B", "-X", "utf8", "-W", "error"])
+                    self.assertEqual(Path(command[-1]), capture.ROOT / "scripts" / "verify_local_delivery.py")
+                    self.assertEqual(options["timeout"], 300)
+                    options["stdout"].write(data)
+                    return subprocess.CompletedProcess(command, 0)
+
+                folder = root / platform
+                with (patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}, clear=True),
+                      patch.object(capture.sys, "platform", platform),
+                      patch.object(capture, "_checkout") as check,
+                      patch.object(capture.subprocess, "run", side_effect=run) as launch):
+                    self.assertEqual(capture.capture(sha, folder), 0)
+                    self.assertEqual(check.call_count, 2)
+                    with self.assertRaises(FileExistsError):
+                        capture.capture(sha, folder)
+                    with self.assertRaises(ValueError):
+                        capture.capture(sha, target / "nested")
+                    self.assertEqual(launch.call_count, 1)
+                    self.assertEqual((folder / "stdout").read_bytes(), data)
+            report = evidence.check("standard", sha, root / "win32", root / "linux")
+            self.assertFalse(report["origin_verified"])
+            with self.assertRaises(ValueError):
+                evidence.check("physical", sha, root / "win32", root / "linux")
+
+    def test_capture_failure_never_commits_partial_evidence(self):
+        from scripts import capture_delivery_evidence as capture
+
+        for stage in ("start", "timeout", "exit", "changed", "truncated", "diagnostic"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as parent:
+                root = Path(parent).resolve()
+                target = root / "build"
+                target.mkdir()
+                folder = root / "result"
+                checks = [ValueError() if stage == "start" else None,
+                          ValueError() if stage == "changed" else None]
+
+                def run(command, **options):
+                    options["stdout"].write(b"partial")
+                    if stage == "timeout":
+                        raise subprocess.TimeoutExpired(command, 300)
+                    if stage == "diagnostic":
+                        options["stderr"].write(b"warning")
+                    return subprocess.CompletedProcess(command, 3 if stage == "exit" else 0)
+
+                with (patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}, clear=True),
+                      patch.object(capture, "_checkout", side_effect=checks),
+                      patch.object(capture.subprocess, "run", side_effect=run) as launch):
+                    if stage == "exit":
+                        self.assertEqual(capture.capture("ab" * 20, folder), 1)
+                        self.assertEqual((folder / "exit").read_bytes(), b"3\n")
+                    else:
+                        with self.assertRaises(subprocess.TimeoutExpired if stage == "timeout" else ValueError):
+                            capture.capture("ab" * 20, folder)
+                    self.assertEqual(launch.call_count, int(stage != "start"))
+                    self.assertFalse((folder / "commit").exists())
+                    if stage != "start":
+                        self.assertEqual((folder / "stdout").read_bytes(), b"partial")
+
     def test_delivery_evidence_requires_same_commit_and_complete_pair(self):
         import json
         from scripts import check_delivery_evidence as evidence, verify_local_delivery as delivery

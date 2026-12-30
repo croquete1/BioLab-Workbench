@@ -195,6 +195,8 @@ REQUIRED_TESTS = {
         'test_echo_probe.EchoProbeTests.test_bundle_is_pinned_and_content_changes_require_another_descriptor',
         'test_echo_probe.EchoProbeTests.test_delivery_publishes_only_after_final_checks',
         'test_echo_probe.EchoProbeTests.test_delivery_evidence_requires_same_commit_and_complete_pair',
+        'test_echo_probe.EchoProbeTests.test_capture_standard_pair_preserves_streams_and_refuses_reuse',
+        'test_echo_probe.EchoProbeTests.test_capture_failure_never_commits_partial_evidence',
         'test_echo_probe.EchoProbeTests.test_only_the_expected_binary_echo_can_complete',
         'test_echo_probe.EchoProbeTests.test_resource_change_prevents_the_worker_from_starting',
         'test_echo_probe.EchoProbeTests.test_unconfirmed_workers_and_overflows_never_publish_the_prefix',
