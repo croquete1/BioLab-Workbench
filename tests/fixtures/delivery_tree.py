@@ -43,6 +43,21 @@ def _require_passive_count(view: JobView, expected: int) -> None:
         raise JobCountMismatch(total, active, expected)
 
 
+def _confirm_passive_empty(view: JobView, expected_total: int, maximum_active: int) -> None:
+    # Observar apenas a contagem exterior. Nunca terminar nem admitir membros.
+    deadline = time.monotonic() + 2
+    previous = maximum_active
+    while True:
+        total, active = view.passive_counts()
+        remaining = deadline - time.monotonic()
+        if total != expected_total or active > previous or remaining <= 0:
+            raise JobCountMismatch(total, active, 0, expected_total)
+        if active == 0:
+            return
+        previous = active
+        time.sleep(min(0.01, remaining))
+
+
 @dataclass(frozen=True)
 class WindowsTree:
     view: JobView
@@ -104,17 +119,7 @@ class WindowsTree:
         # A contagem exterior pode ainda estar a estabilizar. Apenas observar
         # durante a mesma janela de 2 s usada para a família Windows; nenhuma
         # nova associação, subida de contagem, terminação ou aceitação sem zero.
-        deadline = time.monotonic() + 2
-        previous = len(self.others) + 3
-        while True:
-            total, active = self.view.passive_counts()
-            remaining = deadline - time.monotonic()
-            if total != self.total or active > previous or remaining <= 0:
-                raise JobCountMismatch(total, active, 0, self.total)
-            if active == 0:
-                return
-            previous = active
-            time.sleep(min(0.01, remaining))
+        _confirm_passive_empty(self.view, self.total, len(self.others) + 3)
 
 
 @dataclass(frozen=True)
@@ -190,6 +195,13 @@ class GuardedOwner:
         self.process.kill()
         status = self.process.wait(timeout=5)
         require(status == (1 if self.view is not None else -signal.SIGKILL))
+
+    def confirm_reopening(self) -> None:
+        # A reabertura Rust executa apenas a sonda fixa volume-member.
+        # A sonda e o dono já foram recolhidos; recusar qualquer outro membro.
+        require(self.process.poll() is not None)
+        if self.view is not None:
+            _confirm_passive_empty(self.view, 2, 2)
 
     def empty(self) -> None:
         require(self.process.poll() is not None)

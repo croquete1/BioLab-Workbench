@@ -9,9 +9,9 @@ if not __package__:
     sys.path.insert(0, str(ROOT))
 
 from scripts.benchmark_adapter_catalog import check_checkout
-from scripts.check_delivery_evidence import _capture, _identity, _verify, LIMITS, PROFILES
+from scripts import check_delivery_evidence as evidence
+from scripts.check_delivery_evidence import _identity, _read_entry, _stat_identity, _verify, LIMITS, PROFILES
 from scripts.cli_exit import exit_cli, report_error, write_complete
-from scripts.local_input import read_regular_file
 from scripts.release_source import resolve_commit
 
 
@@ -45,32 +45,55 @@ def capture(sha, folder):
             raise ValueError("pasta substituída")
         return folder / name
 
+    observed = {}
+
+    def from_handle(stream):
+        stream.flush()
+        return _stat_identity(os.fstat(stream.fileno()))[:3]
+
+    def remember(name, original):
+        # Em Windows a data de modificação pode estabilizar só após fechar
+        # o escritor. Conferir primeiro o mesmo objeto e tamanho, e conservar
+        # os atributos da primeira observação com o ficheiro fechado.
+        current = _identity(path(name))
+        if current[:3] != original:
+            raise ValueError("saída substituída")
+        observed[name] = current
+
     command = [sys.executable, "-I", "-S", "-B", "-X", "utf8", "-W", "error",
                str(ROOT / "scripts" / "verify_local_delivery.py")]
     with path("stdout").open("xb") as out, path("stderr").open("xb") as err:
-        originals = [os.fstat(stream.fileno()) for stream in (out, err)]
+        originals = [from_handle(stream)[:2] for stream in (out, err)]
         result = subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out,
                                 stderr=err, timeout=300, close_fds=True, check=False)
+        written = [from_handle(stream) for stream in (out, err)]
+        if [entry[:2] for entry in written] != originals:
+            raise ValueError("saída substituída")
+    for name, original in zip(("stdout", "stderr"), written, strict=True):
+        remember(name, original)
     with path("exit").open("xb") as stream:
         write_complete(stream, f"{result.returncode}\n".encode("ascii"))
+        original_exit = from_handle(stream)
+    remember("exit", original_exit)
     if result.returncode:
         return 1
     _checkout(sha)
     # O SHA fica para o fim. Uma recolha interrompida não forma uma captura.
     commit = sha.encode("ascii")
     data = {"commit": commit + b"\n"}
-    for name, original in zip(("stdout", "stderr"), originals, strict=True):
-        entry = path(name)
-        if not os.path.samestat(original, entry.lstat()):
-            raise ValueError("saída substituída")
-        data[name] = read_regular_file(entry, LIMITS[name])
-    data["exit"] = read_regular_file(path("exit"), LIMITS["exit"])
+    for name, expected in observed.items():
+        data[name] = _read_entry(path(name), LIMITS[name], expected)
     windows = sys.platform == "win32"
     _verify(data, commit, PROFILES["standard"][0 if windows else 1],
             "Job=0" if windows else "waitpid=ECHILD")
+    if any(_identity(path(name)) != expected for name, expected in observed.items()):
+        raise ValueError("captura alterada")
     with path("commit").open("xb") as stream:
         write_complete(stream, data["commit"])
-    if _capture(folder) != data or _identity(folder, directory=True)[:2] != identity:
+        original_commit = from_handle(stream)
+    remember("commit", original_commit)
+    final = evidence._snapshot(folder)
+    if final[0][:2] != identity or final[1] != observed or final[2] != data:
         raise ValueError("captura alterada")
     return 0
 

@@ -7,4 +7,4 @@ vram_mib	0
 disk_mib	1
 timeout_s	10
 network	none
-artifact_sha256	b0f0bddb328cb4468f1f181ceafb9f7f2f3c64b4a3727cc661f9bede4c3a454d
+artifact_sha256	d70f5dfc7e021e3717a1b57482fa688bde047bf27c25e659328684633bef891d
