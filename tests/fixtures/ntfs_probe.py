@@ -25,6 +25,8 @@ ROOT = "BioLab-F02"
 class Unavailable(ObservationError):
     """O ambiente não fornece o volume pedido."""
 
+    stage = "unidade"
+
 
 class _Information(ctypes.Structure):
     # DISK_SPACE_INFORMATION, fileapi.h. Os primeiros três contadores
@@ -47,13 +49,16 @@ def _space(info: _Information) -> tuple[int, int, int]:
     return total, free, cluster
 
 
+def _ordinary() -> tuple[Path, ...]:
+    return (Path.cwd(), Path.home(), Path(tempfile.gettempdir()),
+            Path(sys.executable).parent, Path(os.environ["SystemRoot"]))
+
+
 def _drive(letter: str) -> Path:
     if sys.platform != "win32" or len(letter) != 1 or not "A" <= letter <= "Z":
         raise Unavailable("dedicated drive required")
     root = Path(letter + ":\\")
-    ordinary = (Path.cwd(), Path.home(), Path(tempfile.gettempdir()),
-                Path(sys.executable), Path(os.environ["SystemRoot"]))
-    if any(item.drive.upper() == root.drive for item in ordinary):
+    if any(item.drive.upper() == root.drive for item in _ordinary()):
         raise Unavailable("ordinary drive refused")
     return root
 
@@ -112,8 +117,17 @@ class Volume:
                 require(current == site)
 
 
+@dataclass(frozen=True)
+class _Candidate:
+    folder: Path
+    native: str
+    total: int
+    cluster: int
+    identity: tuple[int, int]
+
+
 @contextmanager
-def prepared(letter: str) -> Iterator[Volume]:
+def _candidate(letter: str) -> Iterator[_Candidate]:
     drive = _drive(letter)
     from tests.fixtures import extent_windows as files, volume_windows
 
@@ -123,24 +137,49 @@ def prepared(letter: str) -> Iterator[Volume]:
     kernel.GetVolumeNameForVolumeMountPointW.argtypes = [w.LPCWSTR, w.LPWSTR, w.DWORD]
     mount = ctypes.create_unicode_buffer(64)
     with ExitStack() as stack:
+        stage = "tipo de unidade"
         try:
             if kernel.GetDriveTypeW(str(drive)) != DRIVE_FIXED:
                 raise Unavailable("local fixed drive required")
+            stage = "identidade NTFS"
             files._check(kernel.GetVolumeNameForVolumeMountPointW(str(drive), mount, len(mount)))
             root = stack.enter_context(volume_windows.directory(drive))
             site = stack.enter_context(volume_windows.directory(folder))
             require(root.guid == site.guid and root.serial == site.serial and root.index != site.index)
             native = "\\\\?\\Volume{" + site.guid + "}\\"
-            require(mount.value.casefold() == native.casefold() and not os.listdir(folder))
-            # Recusar também um alias do projeto ou da pasta de temporários.
-            for path in (Path.cwd(), Path(tempfile.gettempdir()).resolve()):
-                with volume_windows.directory(path) as other:
+            require(mount.value.casefold() == native.casefold())
+            stage = "pasta vazia"
+            require(not os.listdir(folder))
+            stage = "separação das unidades de uso corrente"
+            # Duas letras podem identificar o mesmo volume de uso corrente.
+            for path in _ordinary():
+                with volume_windows.directory(path.resolve(strict=True)) as other:
                     require(other.guid != site.guid)
+            stage = "capacidade e espaço livre"
             total, free, cluster = _query(native)
             require(free >= CAPACITY)
-        except (OSError, ObservationError) as error:
-            raise Unavailable("dedicated volume unavailable") from error
+        except (OSError, RuntimeError) as error:
+            blocked = Unavailable("dedicated volume unavailable")
+            blocked.stage = stage
+            raise blocked from error
 
+        yield _Candidate(folder, native, total, cluster, (site.serial, site.index))
+
+
+def check_preparation(letter: str) -> None:
+    """Conferir as condições iniciais sem criar o ficheiro de prova."""
+    with _candidate(letter):
+        pass
+
+
+@contextmanager
+def prepared(letter: str) -> Iterator[Volume]:
+    from tests.fixtures import extent_windows as files
+
+    # Uma consulta anterior não transfere a identidade nem a autorização.
+    with _candidate(letter) as candidate:
+        folder = candidate.folder
+        kernel = files._api()
         # Não preencher espaço livre nem mudar permissões, formato ou quota.
         path = folder / ("proof-" + secrets.token_hex(16))
         flags = files.DELETE_ON_CLOSE | files.OPEN_REPARSE_POINT | files.FILE_ATTRIBUTE_NORMAL | WRITE_THROUGH
@@ -150,7 +189,8 @@ def prepared(letter: str) -> Iterator[Volume]:
         try:
             require(not os.get_handle_inheritable(handle))
             files._verify(kernel, handle, 0)
-            volume = Volume(folder, native, total, cluster, handle, (site.serial, site.index))
+            volume = Volume(folder, candidate.native, candidate.total, candidate.cluster,
+                            handle, candidate.identity)
             volume.check(full=False)
             yield volume
             volume.check(full=False)

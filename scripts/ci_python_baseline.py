@@ -156,6 +156,8 @@ REQUIRED_TESTS = {
         'test_echo_probe.EchoProbeTests.test_native_delivery_stops_on_a_missing_decision_without_extending_the_deadline',
         'test_echo_storage.EchoStorageTests.test_aggregate_capacity_is_fixed_before_the_first_delivery',
         'test_echo_storage.EchoStorageTests.test_ntfs_proof_requires_original_directory_throughout',
+        'test_echo_storage.EchoStorageTests.test_ntfs_preparation_rejects_all_ordinary_aliases_without_writing',
+        'test_echo_storage.EchoStorageTests.test_ntfs_preflight_never_runs_the_proof',
         'test_echo_storage.EchoStorageTests.test_queue_cleanup_preserves_changed_record_and_lock',
         'test_echo_storage.EchoStorageTests.test_queue_cleanup_preserves_children_under_replaced_storage',
         'test_echo_storage.EchoStorageTests.test_queue_cleanup_requires_original_root_even_with_original_children',

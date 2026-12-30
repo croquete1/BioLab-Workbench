@@ -19,7 +19,7 @@ from scripts.hardware_summary import reject_constant, unique_object
 from tests.fixtures import echo_limits as limits, echo_suite_guard as guard, process_tree
 from tests.fixtures.delivery_space import Site, area, retain, snapshot
 from tests.fixtures.delivery_tree import WITNESS_LOST, lose_controller, observe, require_refusal
-from tests.fixtures.ntfs_probe import Unavailable, prepared
+from tests.fixtures.ntfs_probe import Unavailable, check_preparation, prepared
 from tests.fixtures.echo_limits import require
 from tests.fixtures.echo_probe import CANCELLED, OWNER_LOST, REFUSED, require_descriptor
 from tests.fixtures.echo_storage import CAPACITY, MAX_SLOTS, SIZE
@@ -257,6 +257,16 @@ def main() -> int:
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
     require(Path.cwd().resolve() == ROOT and sys.platform in ("win32", "linux"))
     args = sys.argv[1:]
+    if args[:1] == ["--check-ntfs"]:
+        if len(args) != 2 or len(args[1]) != 1 or not "A" <= args[1] <= "Z":
+            return 64
+        require_descriptor()
+        try:
+            check_preparation(args[1])
+        except Unavailable as error:
+            return report_error(f"BLOCKED_ENVIRONMENT · NTFS · {error.stage}", 3)
+        write_complete(sys.stdout, "F02 NTFS preparação conferida · ensaio físico não executado\n")
+        return 0
     release = args[:1] == ["--release"]
     args = args[int(release):]
     tmpfs = args == ["--prove-tmpfs"]

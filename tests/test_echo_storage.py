@@ -32,6 +32,69 @@ def _free_in_test_volume(root: Path) -> int | None:
 
 
 class EchoStorageTests(unittest.TestCase):
+    def test_ntfs_preparation_rejects_all_ordinary_aliases_without_writing(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock, patch
+        from tests.fixtures import extent_windows, ntfs_probe as probe, volume_windows
+
+        def mount(drive, buffer, length):
+            buffer.value = "\\\\?\\Volume{fixture}\\"
+            return True
+
+        kernel = Mock()
+        kernel.GetDriveTypeW.return_value = probe.DRIVE_FIXED
+        kernel.GetVolumeNameForVolumeMountPointW.side_effect = mount
+        root = volume_windows.Directory("fixture", 123, 1)
+        site = root._replace(index=2)
+        other = volume_windows.Directory("ordinary", 456, 3)
+        paths = (Path.cwd(),) * 5
+        for alias in (None, *range(len(paths))):
+            dirs = [root, site, *(site if i == alias else other for i in range(len(paths)))]
+            with (self.subTest(alias=alias), patch.object(probe, "_drive", return_value=Path.cwd()),
+                  patch.object(probe, "_ordinary", return_value=paths),
+                  patch.object(extent_windows, "_api", return_value=kernel),
+                  patch.object(volume_windows, "directory", side_effect=[nullcontext(d) for d in dirs]),
+                  patch.object(probe.os, "listdir", return_value=[]),
+                  patch.object(probe, "_query", return_value=(32 * 1024 * 1024, CAPACITY, 4096)) as query):
+                if alias is None:
+                    probe.check_preparation("X")
+                    query.assert_called_once()
+                else:
+                    with self.assertRaises(probe.Unavailable) as blocked:
+                        probe.check_preparation("X")
+                    self.assertEqual(blocked.exception.stage, "separação das unidades de uso corrente")
+                    query.assert_not_called()
+                kernel.CreateFileW.assert_not_called()
+
+    def test_ntfs_preflight_never_runs_the_proof(self):
+        from io import StringIO
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from scripts import verify_local_delivery as delivery
+
+        flags = SimpleNamespace(isolated=True, no_site=True)
+        for args, code in (([], 64), (["x"], 64), (["X:"], 64), (["X", "Y"], 64),
+                           (["X"], 3), (["X"], 0)):
+            runtime = SimpleNamespace(flags=flags, dont_write_bytecode=True, platform="win32",
+                                      argv=["verify", "--check-ntfs", *args], stdout=StringIO())
+            error = delivery.Unavailable("private-path") if code == 3 else None
+            with (self.subTest(args=args, code=code), patch.object(delivery, "sys", runtime),
+                  patch.object(delivery, "ROOT", Path.cwd().resolve()),
+                  patch.object(delivery, "check_preparation", side_effect=error) as check,
+                  patch.object(delivery, "report_error", return_value=3) as report,
+                  patch.object(delivery, "prepared") as proof,
+                  patch.object(delivery, "build_producers") as build):
+                self.assertEqual(delivery.main(), code)
+                self.assertEqual(check.call_count, int(code != 64))
+                proof.assert_not_called()
+                build.assert_not_called()
+                if code == 3:
+                    report.assert_called_once_with("BLOCKED_ENVIRONMENT · NTFS · unidade", 3)
+                if code == 0:
+                    self.assertIn("ensaio físico não executado", runtime.stdout.getvalue())
+                else:
+                    self.assertEqual(runtime.stdout.getvalue(), "")
+
     def test_queue_cleanup_preserves_children_under_replaced_storage(self):
         from unittest.mock import patch
         from tests.fixtures import delivery_space as space
