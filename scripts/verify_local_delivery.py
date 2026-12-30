@@ -18,8 +18,8 @@ from scripts.cli_exit import exit_cli, report_error, write_complete
 from scripts.hardware_summary import reject_constant, unique_object
 from tests.fixtures import echo_limits as limits, echo_suite_guard as guard, process_tree
 from tests.fixtures.delivery_space import Site, area, retain, snapshot
-from tests.fixtures.delivery_tree import WITNESS_LOST, lose_controller, observe, require_refusal
-from tests.fixtures.ntfs_probe import Unavailable, prepared
+from tests.fixtures.delivery_tree import JobCountMismatch, WITNESS_LOST, lose_controller, observe, require_refusal
+from tests.fixtures.ntfs_probe import Unavailable, check_preparation, prepared
 from tests.fixtures.echo_limits import require
 from tests.fixtures.echo_probe import CANCELLED, OWNER_LOST, REFUSED, require_descriptor
 from tests.fixtures.echo_storage import CAPACITY, MAX_SLOTS, SIZE
@@ -203,7 +203,7 @@ def _verify(binaries: dict[str, Path], site: Site, case: Case, *, release: bool)
     site.confirm_records(initial)
     if case is Case.LOST:
         # Trocar só o registo, sem tocar no disco ou nos totais visíveis.
-        queue, record = initial.pair.split(b"===\n")
+        queue, record, _ = initial.contents
         changed = record.replace(b"integrated-1\t", b"substitute-1\t", 1)
         require(changed != record)
         _open(binaries[GUARDED], site, queue + b"===\n" + changed, changed=True)
@@ -223,7 +223,7 @@ def _diagnostic(error: Exception) -> str:
     """Localizar a falha no código fixo sem incluir caminhos, argumentos ou mensagens."""
     modules = {"verify_local_delivery", "delivery_space", "delivery_tree", "delivery_controller",
                "echo_limits", "echo_probe", "echo_job", "echo_suite_guard", "metadata_build",
-               "volume_windows", "echo_windows", "echo_linux", "echo_storage", "process_tree"}
+               "volume_windows", "ntfs_probe", "echo_windows", "echo_linux", "echo_storage", "process_tree"}
     case = "setup"
     owner = ""
     frames = []
@@ -232,7 +232,10 @@ def _diagnostic(error: Exception) -> str:
         frame = trace.tb_frame
         if frame.f_code is main.__code__:
             current = frame.f_locals.get("case")
-            if isinstance(current, Case):
+            phase = frame.f_locals.get("phase")
+            if phase in ("cleanup", "descriptor", "publish"):
+                case = phase
+            elif isinstance(current, Case):
                 case = current.name
         if frame.f_code is _exercise.__code__:
             child = frame.f_locals.get("child")
@@ -247,24 +250,46 @@ def _diagnostic(error: Exception) -> str:
         "io" if isinstance(error, OSError) else "check")
     if isinstance(error, BuildFailure):
         category = f"cargo:{error.code} {error.category}"
-    return f"F02-DIAG {case} {category}{owner} {' '.join(frames[-5:])}\n"
+    if isinstance(error, JobCountMismatch):
+        category += f" active:{error.active} total:{error.total} expected:{error.expected}"
+        if error.initial is not None:
+            category += f" initial:{error.initial}"
+    recent = frames[-5:]
+    prefix = f"F02-DIAG {case} {category}{owner}"
+    # A ponte Rust recusa linhas de diagnóstico acima de 192 caracteres.
+    # Preservar os contadores e os frames mais próximos da falha.
+    while recent and len(prefix) + 2 + len(" ".join(recent)) > 192:
+        recent.pop(0)
+    return f"{prefix} {' '.join(recent)}\n"
 
 
 def main() -> int:
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
     require(Path.cwd().resolve() == ROOT and sys.platform in ("win32", "linux"))
     args = sys.argv[1:]
+    if args[:1] == ["--check-ntfs"]:
+        if len(args) != 2 or len(args[1]) != 1 or not "A" <= args[1] <= "Z":
+            return 64
+        require_descriptor()
+        try:
+            check_preparation(args[1])
+        except Unavailable as error:
+            return report_error(f"BLOCKED_ENVIRONMENT · NTFS · {error.stage}", 3)
+        write_complete(sys.stdout, "F02 NTFS preparação conferida · ensaio físico não executado\n")
+        return 0
     release = args[:1] == ["--release"]
     args = args[int(release):]
     tmpfs = args == ["--prove-tmpfs"]
+    ntfs = args[:1] == ["--prove-ntfs"] and len(args) <= 2
+    if args and not (tmpfs or ntfs):
+        return 64
+    require(not tmpfs or sys.platform == "linux")
+    require_descriptor()
+    rows = []
     with ExitStack() as stack:
         volume = None
-        if args[:1] == ["--prove-ntfs"] and len(args) <= 2:
+        if ntfs:
             volume = stack.enter_context(prepared(args[1] if len(args) == 2 else ""))
-        elif args and not tmpfs:
-            return 64
-        require(not tmpfs or sys.platform == "linux")
-        require_descriptor()
         if sys.platform == "linux":
             guard._linux_start()
         else:
@@ -278,7 +303,13 @@ def main() -> int:
         for case in Case:
             with area(tmpfs=tmpfs, volume=volume) as site:
                 _verify(binaries, site, case, release=release)
-            write_complete(sys.stdout, f"F02 integração {case.value} {quota}={CAPACITY} {empty} reabertura=ok\n")
+            rows.append(f"F02 integração {case.value} {quota}={CAPACITY} {empty} reabertura=ok\n")
+        # A saída dos contextos ainda pode recusar a recuperação do espaço.
+        phase = "cleanup"
+    phase = "descriptor"
+    require_descriptor()
+    phase = "publish"
+    write_complete(sys.stdout, "".join(rows))
     return 0
 
 

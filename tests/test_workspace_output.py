@@ -1,4 +1,5 @@
 """Provas de publicação exclusiva, sem alterar os documentos originais."""
+from contextlib import contextmanager
 from pathlib import Path
 import subprocess
 import sys
@@ -62,6 +63,47 @@ class WorkspaceOutputTests(unittest.TestCase):
                             workspace_output.publish_new(b'novo', path)
                     self.assertFalse(path.exists())
                     self.assertEqual(list(root.iterdir()), [])
+
+    def test_replaced_temporary_is_never_cleaned(self):
+        factory = tempfile.NamedTemporaryFile
+        for stage in ('before', 'during'):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                path = root / 'resultado'
+                original = root / 'original'
+
+                def swap(source):
+                    source.rename(original)
+                    source.write_bytes(b'externo')
+
+                @contextmanager
+                def create(**kwargs):
+                    with factory(**kwargs) as stream:
+                        yield stream
+                    if stage == 'before':
+                        swap(Path(stream.name))
+
+                def fail(source, destination):
+                    if stage == 'during':
+                        swap(source)
+                    raise OSError('Falha simulada')
+
+                with patch.object(tempfile, 'NamedTemporaryFile', create), \
+                        patch.object(workspace_output.os, 'link', side_effect=fail) as link:
+                    with self.assertRaises(OSError):
+                        workspace_output.publish_new(EMPTY, path)
+                self.assertEqual(link.call_count, int(stage == 'during'))
+                self.assertFalse(path.exists())
+                self.assertEqual(original.read_bytes(), EMPTY)
+                self.assertEqual([p.read_bytes() for p in root.glob('*.tmp')], [b'externo'])
+
+    def test_missing_link_is_not_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(workspace_output.os, 'link', return_value=None):
+                with self.assertRaises(OSError):
+                    workspace_output.publish_new(EMPTY, root / 'resultado')
+            self.assertEqual(list(root.iterdir()), [])
 
     def test_actual_publication_and_repeated_call(self):
         with tempfile.TemporaryDirectory() as directory:

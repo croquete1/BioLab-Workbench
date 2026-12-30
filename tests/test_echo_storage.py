@@ -32,6 +32,278 @@ def _free_in_test_volume(root: Path) -> int | None:
 
 
 class EchoStorageTests(unittest.TestCase):
+    def test_ntfs_counter_loss_after_start_is_a_failed_proof(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock, patch
+        from tests.fixtures import extent_windows as files, ntfs_probe as probe
+
+        candidate = probe._Candidate(Path("fixture"), "native", 32 * 1024 * 1024, 4096, (42, 71))
+        for stage in ("initial", "running", "final", "success"):
+            kernel = Mock()
+            kernel.CreateFileW.return_value = 123
+            error = probe.Unavailable("counters unavailable")
+            checks = [error if stage == "initial" else None, error if stage == "final" else None]
+            started = False
+            with (self.subTest(stage=stage),
+                  patch.object(probe, "_candidate", return_value=nullcontext(candidate)),
+                  patch.object(probe.os, "listdir", return_value=[]),
+                  patch.object(files, "_api", return_value=kernel),
+                  patch.object(probe.os, "get_handle_inheritable", create=True, return_value=False),
+                  patch.object(files, "_verify"), patch.object(files, "_closed") as closed,
+                  patch.object(probe.Volume, "check", side_effect=checks)):
+                try:
+                    with probe.prepared("X"):
+                        started = True
+                        if stage == "running":
+                            raise error
+                except ObservationError as failure:
+                    self.assertNotEqual(stage, "success")
+                    self.assertEqual(isinstance(failure, probe.Unavailable), stage == "initial")
+                else:
+                    self.assertEqual(stage, "success")
+                self.assertEqual(started, stage != "initial")
+                kernel.CloseHandle.assert_called_once_with(123)
+                closed.assert_called_once()
+
+    def test_ntfs_held_requires_one_released_extent_on_the_original_volume(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space, ntfs_probe as probe, volume_windows
+
+        root = Path("fixture")
+        total = 32 * 1024 * 1024
+        volume = probe.Volume(root, "\\\\?\\Volume{test}\\", total, 4096, 12, (42, 71))
+        directory = volume_windows.Directory("test", 42, 71)
+        layout = directory._replace(index=72)
+        for free, current, serial, valid in (
+                (storage.SIZE, layout, 42, True), (0, layout, 42, False),
+                (storage.SIZE - 4096, layout, 42, False), (2 * storage.SIZE, layout, 42, False),
+                (storage.SIZE, layout._replace(guid="other"), 42, False),
+                (storage.SIZE, layout._replace(serial=43), 42, False),
+                (storage.SIZE, layout, 43, False)):
+            slots = frozenset((serial, i) for i in range(1, storage.MAX_SLOTS))
+            site = space.Site(root, root / "shared", root / "other", volume, (1, 1))
+            site.occupied = space.Occupancy(slots, (serial, storage.MAX_SLOTS))
+            with (self.subTest(free=free, current=current, serial=serial),
+                  patch.object(volume_windows, "directory", return_value=nullcontext(directory)),
+                  patch.object(volume_windows, "layout", return_value=nullcontext(current)),
+                  patch.object(space, "_measure", return_value=space.Occupancy(slots, None)),
+                  patch.object(space, "_compete"), patch.object(probe, "_overflow") as overflow,
+                  patch.object(probe, "_query", return_value=(total, free, 4096)) as query):
+                with nullcontext() if valid else self.assertRaises(ObservationError):
+                    site.held()
+                if valid:
+                    query.assert_called_once_with(volume.native)
+                overflow.assert_not_called()
+
+        with (patch.object(volume_windows, "directory", return_value=nullcontext(directory)),
+              patch.object(volume_windows, "layout", return_value=nullcontext(layout)),
+              patch.object(space.os, "listdir", side_effect=[["slots", "delivery"], [], []]),
+              patch.object(probe, "_query", return_value=(total, storage.SIZE, 4096)),
+              patch.object(space, "_compete") as compete, self.assertRaises(ObservationError)):
+            site.empty()
+        compete.assert_not_called()
+
+    def test_ntfs_preparation_rejects_all_ordinary_aliases_without_writing(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock, patch
+        from tests.fixtures import extent_windows, ntfs_probe as probe, volume_windows
+
+        def mount(drive, buffer, length):
+            buffer.value = "\\\\?\\Volume{fixture}\\"
+            return True
+
+        kernel = Mock()
+        kernel.GetDriveTypeW.return_value = probe.DRIVE_FIXED
+        kernel.GetVolumeNameForVolumeMountPointW.side_effect = mount
+        root = volume_windows.Directory("fixture", 123, 1)
+        site = root._replace(index=2)
+        other = volume_windows.Directory("ordinary", 456, 3)
+        paths = (Path.cwd(),) * 5
+        for alias in (None, *range(len(paths))):
+            dirs = [root, site, *(site if i == alias else other for i in range(len(paths)))]
+            with (self.subTest(alias=alias), patch.object(probe, "_drive", return_value=Path.cwd()),
+                  patch.object(probe, "_ordinary", return_value=paths),
+                  patch.object(extent_windows, "_api", return_value=kernel),
+                  patch.object(volume_windows, "directory", side_effect=[nullcontext(d) for d in dirs]),
+                  patch.object(probe.os, "listdir", return_value=[]),
+                  patch.object(probe, "_query", return_value=(32 * 1024 * 1024, CAPACITY, 4096)) as query):
+                if alias is None:
+                    probe.check_preparation("X")
+                    query.assert_called_once()
+                else:
+                    with self.assertRaises(probe.Unavailable) as blocked:
+                        probe.check_preparation("X")
+                    self.assertEqual(blocked.exception.stage, "separação das unidades de uso corrente")
+                    query.assert_not_called()
+                kernel.CreateFileW.assert_not_called()
+
+    def test_ntfs_preflight_never_runs_the_proof(self):
+        from io import StringIO
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from scripts import verify_local_delivery as delivery
+
+        flags = SimpleNamespace(isolated=True, no_site=True)
+        for args, code in (([], 64), (["x"], 64), (["X:"], 64), (["X", "Y"], 64),
+                           (["X"], 3), (["X"], 0)):
+            runtime = SimpleNamespace(flags=flags, dont_write_bytecode=True, platform="win32",
+                                      argv=["verify", "--check-ntfs", *args], stdout=StringIO())
+            error = delivery.Unavailable("private-path") if code == 3 else None
+            with (self.subTest(args=args, code=code), patch.object(delivery, "sys", runtime),
+                  patch.object(delivery, "ROOT", Path.cwd().resolve()),
+                  patch.object(delivery, "check_preparation", side_effect=error) as check,
+                  patch.object(delivery, "report_error", return_value=3) as report,
+                  patch.object(delivery, "prepared") as proof,
+                  patch.object(delivery, "build_producers") as build):
+                self.assertEqual(delivery.main(), code)
+                self.assertEqual(check.call_count, int(code != 64))
+                proof.assert_not_called()
+                build.assert_not_called()
+                if code == 3:
+                    report.assert_called_once_with("BLOCKED_ENVIRONMENT · NTFS · unidade", 3)
+                if code == 0:
+                    self.assertIn("ensaio físico não executado", runtime.stdout.getvalue())
+                else:
+                    self.assertEqual(runtime.stdout.getvalue(), "")
+
+    def test_queue_cleanup_preserves_children_under_replaced_storage(self):
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space
+
+        with tempfile.TemporaryDirectory() as parent:
+            root = Path(parent).resolve()
+            folder = root / "queue"
+            folder.mkdir()
+            original = root / "original"
+            with (patch.object(space.tempfile, "mkdtemp", return_value=str(folder)),
+                  patch.object(space.Site, "empty"), self.assertRaises(ObservationError),
+                  space.area(tmpfs=False) as site):
+                site.storage.rename(original)
+                site.storage.mkdir()
+                for child in list(original.iterdir()):
+                    child.rename(site.storage / child.name)
+            self.assertEqual(set(os.listdir(folder / "shared")), {"slots", "delivery"})
+
+    def test_queue_cleanup_requires_original_root_even_with_original_children(self):
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space
+
+        unlink = Path.unlink
+        for stage in ("before", "after", "during", "stable"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as parent:
+                root = Path(parent).resolve()
+                folder = root / "queue"
+                folder.mkdir()
+                original = root / "original"
+                payloads = (b"state\n", b"proof\n", b"biolab-queue-lock\t2\n")
+
+                def swap():
+                    folder.rename(original)
+                    folder.mkdir()
+                    for child in list(original.iterdir()):
+                        child.rename(folder / child.name)
+
+                def remove(path):
+                    unlink(path)
+                    if stage == "during" and path == folder / "state":
+                        swap()
+
+                def exercise():
+                    with (patch.object(space.tempfile, "mkdtemp", return_value=str(folder)),
+                          patch.object(space.Site, "empty"), patch.object(Path, "unlink", remove),
+                          space.area(tmpfs=False) as site):
+                        for name, data in zip(space.RECORDS, payloads, strict=True):
+                            (folder / name).write_bytes(data)
+                        if stage == "before":
+                            swap()
+                        site.confirm_records(space.snapshot(folder))
+                        if stage == "after":
+                            swap()
+
+                if stage == "stable":
+                    exercise()
+                    self.assertFalse(folder.exists())
+                    continue
+                with self.assertRaises(ObservationError):
+                    exercise()
+                for name, data in zip(space.RECORDS, payloads, strict=True):
+                    if stage != "during" or name != "state":
+                        self.assertEqual((folder / name).read_bytes(), data)
+                self.assertTrue((folder / "shared" / "slots").is_dir())
+                self.assertTrue((folder / "shared" / "delivery").is_dir())
+
+    def test_queue_confirmation_revoked_on_ambiguous_pair(self):
+        from tests.fixtures import delivery_space as space
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder = Path(parent)
+            site = space.Site(folder, folder, None, None, space._identity(folder, directory=True))
+            state, record, marker = (folder / name for name in space.RECORDS)
+            marker.write_bytes(b"biolab-queue-lock\t2\n")
+            for changed in (state, record):
+                state.write_bytes(b"state\n")
+                record.write_bytes(b"proof\n")
+                expected = space.snapshot(folder)
+                self.assertEqual(expected.pair, b"state\n===\nproof\n")
+                site.confirm_records(expected)
+                self.assertEqual(site.approved, expected)
+                changed.write_bytes(b"===\n")
+                with self.assertRaises(ObservationError):
+                    space.snapshot(folder)
+                with self.assertRaises(ObservationError):
+                    site.confirm_records(expected)
+                self.assertIsNone(site.approved)
+
+    def test_queue_cleanup_preserves_changed_record_and_lock(self):
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space
+
+        unlink = Path.unlink
+        with tempfile.TemporaryDirectory() as parent:
+            folder = Path(parent).resolve() / "queue"
+            folder.mkdir()
+            state, record, marker = (folder / name for name in space.RECORDS)
+
+            def change_after_first(path):
+                unlink(path)
+                if path == state:
+                    record.write_bytes(b"other\n")
+
+            with (patch.object(space.tempfile, "mkdtemp", return_value=str(folder)),
+                  patch.object(space.Site, "empty"), patch.object(Path, "unlink", change_after_first),
+                  self.assertRaises(ObservationError), space.area(tmpfs=False) as site):
+                state.write_bytes(b"state\n")
+                record.write_bytes(b"proof\n")
+                marker.write_bytes(b"biolab-queue-lock\t2\n")
+                site.confirm_records(space.snapshot(folder))
+            self.assertFalse(state.exists())
+            self.assertEqual(record.read_bytes(), b"other\n")
+            self.assertEqual(marker.read_bytes(), b"biolab-queue-lock\t2\n")
+
+    def test_ntfs_proof_requires_original_directory_throughout(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from tests.fixtures import extent_windows, ntfs_probe as probe, volume_windows
+
+        site = volume_windows.Directory("test", 42, 71)
+        total = 32 * 1024 * 1024
+        volume = probe.Volume(Path("fixture"), "\\\\?\\Volume{test}\\", total, 4096, 12, (42, 71))
+        with (patch.object(volume_windows, "directory", return_value=nullcontext(site._replace(index=72))),
+              patch.object(probe, "_query") as query, self.assertRaises(ObservationError)):
+            volume.check(expected_free=0)
+        query.assert_not_called()
+        for full in (False, True):
+            for final in (site, site._replace(index=72), site._replace(serial=43)):
+                with (self.subTest(full=full, final=final),
+                      patch.object(volume_windows, "directory",
+                                   side_effect=[nullcontext(site), nullcontext(final)]),
+                      patch.object(probe, "_query", return_value=(total, 0 if full else CAPACITY, 4096)),
+                      patch.object(extent_windows, "_api"), patch.object(probe, "_overflow") as overflow):
+                    with nullcontext() if final == site else self.assertRaises(ObservationError):
+                        volume.check(expected_free=0 if full else CAPACITY)
+                    self.assertEqual(overflow.call_count, int(full))
+
     def invoke(self, mode: str, expected: int) -> None:
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)

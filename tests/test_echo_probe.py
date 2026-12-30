@@ -20,11 +20,12 @@ FRAME = (b"contract\t1\nrequest_id\t17\nadapter_id\tfixture-adapter\nadapter_ver
 class EchoProbeTests(unittest.TestCase):
     def test_double_loss_requires_original_owner_exit_and_empty_job(self):
         from unittest.mock import MagicMock
+        from tests.fixtures import delivery_tree
         from tests.fixtures.delivery_tree import WindowsTree, WITNESS_LOST
 
         view = MagicMock()
         view.exit_code.side_effect = {11: 1, 12: 0, 13: 0, 14: 0}.__getitem__
-        tree = WindowsTree(view, 11, 12, (13, 14), Path("profile"))
+        tree = WindowsTree(view, 11, 12, (13, 14), Path("profile"), 5)
         with patch("tests.fixtures.echo_profile._require_removed") as removed:
             owner = MagicMock(pid=10)
             owner.poll.return_value = 1
@@ -35,8 +36,63 @@ class EchoProbeTests(unittest.TestCase):
                 owner.pid = pid
                 owner.poll.return_value = status
                 view.passive_counts.return_value = (5, active)
-                with self.subTest(pid=pid, status=status, active=active), self.assertRaises(limits.ObservationError):
+                with self.subTest(pid=pid, status=status, active=active), \
+                        patch.object(delivery_tree.time, "monotonic", side_effect=[0, 2]), \
+                        self.assertRaises(limits.ObservationError):
                     tree.finish(10, WITNESS_LOST, killed=owner)
+
+            from scripts import verify_local_delivery as delivery
+
+            owner.pid, owner.poll.return_value = 10, 1
+            for total, active in ((5, 1), (12, 4), (4294967295, 4294967295)):
+                view.passive_counts.reset_mock()
+                view.passive_counts.return_value = (total, active)
+                with self.subTest(total=total, active=active), \
+                        patch.object(delivery_tree.time, "monotonic", side_effect=[0, 2]):
+                    try:
+                        tree.finish(10, WITNESS_LOST, killed=owner)
+                    except limits.ObservationError as error:
+                        message = delivery._diagnostic(error)
+                    else:
+                        self.fail("Job não vazio aceite")
+                    self.assertIn(f"active:{active} total:{total} expected:0", message)
+                    self.assertLessEqual(len(message), 192)
+                    self.assertRegex(message, r"^F02-DIAG [a-zA-Z0-9 _:-]+\n\Z")
+                    view.passive_counts.assert_called_once_with()
+
+            # Todos os handles originais já confirmaram a saída. A contagem
+            # deve estabilizar em zero, sem novas associações.
+            view.passive_counts.reset_mock()
+            view.passive_counts.side_effect = [(5, 1), (5, 0)]
+            with patch.object(delivery_tree.time, "monotonic", side_effect=[0, 0, 0.01, 0.02, 0.02]), \
+                    patch.object(delivery_tree.time, "sleep"):
+                tree.finish(10, WITNESS_LOST, killed=owner)
+            self.assertEqual(view.passive_counts.call_count, 2)
+            for counts, ticks in (
+                ([(5, 1), (6, 0)], [0, 0.1, 0.2]),
+                ([(5, 1), (5, 2)], [0, 0.1, 0.2]),
+                ([(5, 1), (5, 1)], [0, 0.1, 2]),
+                ([(5, 1), (5, 0)], [0, 0.1, 2]),
+                ([(6, 0)], [0, 0.1]),
+                ([(5, 6)], [0, 0.1]),
+            ):
+                view.passive_counts.side_effect = counts
+                with self.subTest(counts=counts, ticks=ticks), \
+                        patch.object(delivery_tree.time, "monotonic", side_effect=ticks), \
+                        patch.object(delivery_tree.time, "sleep"), self.assertRaises(limits.ObservationError):
+                    tree.finish(10, WITNESS_LOST, killed=owner)
+
+        captured = MagicMock()
+        captured.active_ids.return_value = {10, 11, 12, 13, 14}
+        captured.witness.side_effect = lambda stack, pid: pid
+        from types import SimpleNamespace
+        windows = SimpleNamespace(observe_container=lambda handle: Path("profile") if handle == 12 else None)
+        with patch.dict(sys.modules, {"tests.fixtures.echo_windows": windows}):
+            captured.passive_counts.side_effect = [(5, 5), (5, 5)]
+            self.assertEqual(WindowsTree.capture(captured, 10, 11, MagicMock()).total, 5)
+            captured.passive_counts.side_effect = [(5, 5), (6, 5)]
+            with self.assertRaises(limits.ObservationError):
+                WindowsTree.capture(captured, 10, 11, MagicMock())
 
     def test_profile_owner_failure_never_receives_release_before_readiness(self):
         from unittest.mock import MagicMock
@@ -122,6 +178,240 @@ class EchoProbeTests(unittest.TestCase):
             self.assertEqual(list(Path(root).iterdir()), [])
             self.assertEqual(result.stderr, b"")
             return result.returncode, result.stdout
+
+    def test_delivery_publishes_only_after_final_checks(self):
+        from contextlib import contextmanager, nullcontext
+        from io import StringIO
+        from types import SimpleNamespace
+        from scripts import verify_local_delivery as delivery
+
+        flags = SimpleNamespace(isolated=True, no_site=True)
+        for mode, platform, quota in (("--prove-ntfs", "win32", "NTFS"),
+                                      ("--prove-tmpfs", "linux", "tmpfs"),
+                                      ("", "win32", "aplicação-Windows")):
+            for failure in ("descriptor", "case", "cleanup", "final", None):
+                if mode == "--prove-tmpfs" and failure == "cleanup":
+                    continue
+                args = [mode, "X"] if mode == "--prove-ntfs" else ([mode] if mode else [])
+                runtime = SimpleNamespace(flags=flags, dont_write_bytecode=True, platform=platform,
+                                          argv=["verify", *args], stdout=StringIO())
+                seen = []
+
+                @contextmanager
+                def resource(*args):
+                    seen.append("enter")
+                    yield object()
+                    if failure == "cleanup":
+                        raise OSError("cleanup")
+
+                def verify(binaries, site, case, *, release):
+                    seen.append(case)
+                    if failure == "case" and case == delivery.Case.CANCEL:
+                        raise limits.ObservationError("cancel")
+
+                def descriptor():
+                    if failure == "descriptor" or (failure == "final" and delivery.Case.BOTH in seen):
+                        raise limits.ObservationError("descriptor")
+
+                target = nullcontext if mode else resource
+                with (self.subTest(mode=mode, failure=failure),
+                      patch.object(delivery, "ROOT", Path.cwd().resolve()),
+                      patch.object(delivery, "sys", runtime),
+                      patch.object(delivery, "prepared", resource),
+                      patch.object(delivery, "integration_target", target),
+                      patch.object(delivery.guard, "_linux_start"),
+                      patch.object(delivery, "require_descriptor", descriptor),
+                      patch.object(delivery, "build_producers", return_value={}),
+                      patch.object(delivery, "area", return_value=nullcontext()),
+                      patch.object(delivery, "_verify", verify)):
+                    if failure:
+                        try:
+                            delivery.main()
+                        except (limits.ObservationError, OSError) as error:
+                            stage = {"descriptor": "setup", "case": "CANCEL",
+                                     "cleanup": "cleanup", "final": "descriptor"}[failure]
+                            self.assertTrue(delivery._diagnostic(error).startswith(f"F02-DIAG {stage} "))
+                        else:
+                            self.fail("falha simulada sem recusa")
+                        self.assertEqual(runtime.stdout.getvalue(), "")
+                        if failure == "descriptor":
+                            self.assertEqual(seen, [])
+                    else:
+                        self.assertEqual(delivery.main(), 0)
+                        rows = runtime.stdout.getvalue().splitlines()
+                        self.assertEqual(len(rows), 8)
+                        for case, row in zip(delivery.Case, rows, strict=True):
+                            self.assertIn(f"{case.value} {quota}=2097152 ", row)
+
+    def test_capture_standard_pair_preserves_streams_and_refuses_reuse(self):
+        from scripts import capture_delivery_evidence as capture, check_delivery_evidence as evidence
+
+        sha = "ab" * 20
+        with tempfile.TemporaryDirectory() as parent:
+            root = Path(parent).resolve()
+            target = root / "build"
+            target.mkdir()
+            for platform, quota, process in (("win32", "aplicação-Windows", "Job=0"),
+                                             ("linux", "reservas", "waitpid=ECHILD")):
+                data = "".join(f"F02 integração {case} {quota}=2097152 {process} reabertura=ok\n"
+                               for case in evidence.CASES).encode()
+
+                def run(command, **options):
+                    self.assertEqual(command[1:-1], ["-I", "-S", "-B", "-X", "utf8", "-W", "error"])
+                    self.assertEqual(Path(command[-1]), capture.ROOT / "scripts" / "verify_local_delivery.py")
+                    self.assertEqual(options["timeout"], 300)
+                    options["stdout"].write(data)
+                    return subprocess.CompletedProcess(command, 0)
+
+                folder = root / platform
+                with (patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}, clear=True),
+                      patch.object(capture.sys, "platform", platform),
+                      patch.object(capture, "_checkout") as check,
+                      patch.object(capture.subprocess, "run", side_effect=run) as launch):
+                    self.assertEqual(capture.capture(sha, folder), 0)
+                    self.assertEqual(check.call_count, 2)
+                    with self.assertRaises(FileExistsError):
+                        capture.capture(sha, folder)
+                    with self.assertRaises(ValueError):
+                        capture.capture(sha, target / "nested")
+                    self.assertEqual(launch.call_count, 1)
+                    self.assertEqual((folder / "stdout").read_bytes(), data)
+            report = evidence.check("standard", sha, root / "win32", root / "linux")
+            self.assertFalse(report["origin_verified"])
+            with self.assertRaises(ValueError):
+                evidence.check("physical", sha, root / "win32", root / "linux")
+
+    def test_capture_failure_never_commits_partial_evidence(self):
+        from scripts import capture_delivery_evidence as capture
+
+        for stage in ("start", "timeout", "exit", "changed", "truncated", "diagnostic"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as parent:
+                root = Path(parent).resolve()
+                target = root / "build"
+                target.mkdir()
+                folder = root / "result"
+                checks = [ValueError() if stage == "start" else None,
+                          ValueError() if stage == "changed" else None]
+
+                def run(command, **options):
+                    options["stdout"].write(b"partial")
+                    if stage == "timeout":
+                        raise subprocess.TimeoutExpired(command, 300)
+                    if stage == "diagnostic":
+                        options["stderr"].write(b"warning")
+                    return subprocess.CompletedProcess(command, 3 if stage == "exit" else 0)
+
+                with (patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}, clear=True),
+                      patch.object(capture, "_checkout", side_effect=checks),
+                      patch.object(capture.subprocess, "run", side_effect=run) as launch):
+                    if stage == "exit":
+                        self.assertEqual(capture.capture("ab" * 20, folder), 1)
+                        self.assertEqual((folder / "exit").read_bytes(), b"3\n")
+                    else:
+                        with self.assertRaises(subprocess.TimeoutExpired if stage == "timeout" else ValueError):
+                            capture.capture("ab" * 20, folder)
+                    self.assertEqual(launch.call_count, int(stage != "start"))
+                    self.assertFalse((folder / "commit").exists())
+                    if stage != "start":
+                        self.assertEqual((folder / "stdout").read_bytes(), b"partial")
+
+    def test_delivery_evidence_requires_same_commit_and_complete_pair(self):
+        import json
+        from scripts import check_delivery_evidence as evidence, verify_local_delivery as delivery
+
+        sha = "a1" * 20
+        with tempfile.TemporaryDirectory() as parent:
+            windows, linux = Path(parent) / "windows", Path(parent) / "linux"
+            for folder in (windows, linux):
+                folder.mkdir()
+                (folder / "commit").write_bytes(sha.encode() + b"\n")
+                (folder / "exit").write_bytes(b"0\n")
+                (folder / "stderr").write_bytes(b"")
+            for profile, win, lin in (("standard", "aplicação-Windows", "reservas"),
+                                      ("physical", "NTFS", "tmpfs")):
+                for folder, quota, process, end in ((windows, win, "Job=0", "\r\n"),
+                                                    (linux, lin, "waitpid=ECHILD", "\n")):
+                    rows = [f"F02 integração {case.value} {quota}=2097152 {process} reabertura=ok{end}"
+                            for case in delivery.Case]
+                    (folder / "stdout").write_bytes("".join(rows).encode())
+                args = (profile, sha, windows, linux)
+                result = evidence.check(*args)
+                self.assertEqual(result["linux"]["cases"], 8)
+                for field in ("origin_verified", "execution_authorized", "phase_approved"):
+                    self.assertIs(result[field], False)
+                with self.assertRaises(ValueError):
+                    evidence.check("standard" if profile == "physical" else "physical", *args[1:])
+                for folder in (windows, linux):
+                    raw = (folder / "stdout").read_bytes()
+                    lines = raw.splitlines(keepends=True)
+                    for name, value in (("exit", b"3\n"), ("exit", b"1\n"), ("stderr", b"x"),
+                                        ("commit", b"b" * 40 + b"\n"), ("stdout", raw[:-1]),
+                                        ("stdout", raw.replace(b"2097152", b"2097151", 1)),
+                                        ("stdout", lines[1] + b"".join(lines[1:])),
+                                        ("stdout", b"".join(reversed(lines))), ("stdout", raw + b"x" * 2048)):
+                        path = folder / name
+                        saved = path.read_bytes()
+                        path.write_bytes(value)
+                        with self.subTest(profile=profile, field=name), self.assertRaises(ValueError):
+                            evidence.check(*args)
+                        path.write_bytes(saved)
+
+            for invocation in (["-m", "scripts.check_delivery_evidence"], ["scripts/check_delivery_evidence.py"]):
+                command = [sys.executable, "-B", "-X", "utf8", *invocation, *args]
+                good = subprocess.run(command, cwd=DIRECTORY.parents[1], capture_output=True, timeout=15)
+                self.assertEqual((good.returncode, good.stderr), (0, b""))
+                self.assertEqual(json.loads(good.stdout), result)
+                bad = subprocess.run(command[:-1] + [windows], cwd=DIRECTORY.parents[1],
+                                     capture_output=True, timeout=15)
+                self.assertEqual((bad.returncode, bad.stdout), (2, b""))
+
+        # Trocar uma captura ou uma entrada por um objeto com os mesmos bytes
+        # não conserva a identidade observada antes da verificação.
+        for profile, win_quota, linux_quota in (("standard", "aplicação-Windows", "reservas"),
+                                               ("physical", "NTFS", "tmpfs")):
+            for side in ("windows", "linux"):
+                for kind in ("folder", "commit", "exit", "stdout", "stderr"):
+                    with self.subTest(profile=profile, side=side, kind=kind), tempfile.TemporaryDirectory() as directory:
+                        root = Path(directory)
+                        win, lin = root / "windows", root / "linux"
+                        captures = {}
+                        for folder, quota, process in ((win, win_quota, "Job=0"),
+                                                       (lin, linux_quota, "waitpid=ECHILD")):
+                            folder.mkdir()
+                            data = {
+                                "commit": sha.encode() + b"\n", "exit": b"0\n", "stderr": b"",
+                                "stdout": "".join(
+                                    f"F02 integração {case.value} {quota}=2097152 {process} reabertura=ok\n"
+                                    for case in delivery.Case
+                                ).encode("utf-8"),
+                            }
+                            for name, value in data.items():
+                                (folder / name).write_bytes(value)
+                            captures[folder] = data
+                        selected = win if side == "windows" else lin
+                        original = evidence._verify
+                        calls = 0
+
+                        def verify(payload, expected_sha, quota, process):
+                            nonlocal calls
+                            result = original(payload, expected_sha, quota, process)
+                            calls += 1
+                            if calls == 2:
+                                target = selected if kind == "folder" else selected / kind
+                                identity = target.lstat().st_ino
+                                target.rename(root / "preserved")
+                                if kind == "folder":
+                                    target.mkdir()
+                                    for name, value in captures[selected].items():
+                                        (target / name).write_bytes(value)
+                                else:
+                                    target.write_bytes(captures[selected][kind])
+                                self.assertNotEqual(target.lstat().st_ino, identity)
+                            return result
+
+                        with patch.object(evidence, "_verify", side_effect=verify), self.assertRaisesRegex(
+                                ValueError, "capturas instáveis"):
+                            evidence.check(profile, sha, win, lin)
 
     def test_bundle_is_pinned_and_content_changes_require_another_descriptor(self):
         current = DESCRIPTOR.read_bytes().replace(b"\r\n", b"\n")

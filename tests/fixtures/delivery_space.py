@@ -34,17 +34,25 @@ def _identity(path: Path, *, directory: bool) -> Identity:
 
 @dataclass(frozen=True)
 class Snapshot:
+    root: Identity
     ids: tuple[Identity, ...]
-    pair: bytes
+    contents: tuple[bytes, bytes, bytes]
+
+    @property
+    def pair(self) -> bytes:
+        return self.contents[0] + b"===\n" + self.contents[1]
 
 
 def snapshot(folder: Path) -> Snapshot:
+    root = _identity(folder, directory=True)
     files = [folder / name for name in RECORDS]
     ids = tuple(_identity(path, directory=False) for path in files)
     state, record, marker = (read_regular_file(path, MAX_RECORD) for path in files)
     require(len(set(ids)) == len(files) and marker == b"biolab-queue-lock\t2\n")
     require(ids == tuple(_identity(path, directory=False) for path in files))
-    return Snapshot(ids, state + b"===\n" + record)
+    require(b"===\n" not in state and b"===\n" not in record)
+    require(_identity(folder, directory=True) == root)
+    return Snapshot(root, ids, (state, record, marker))
 
 
 @contextmanager
@@ -87,6 +95,7 @@ def retain(folder: Path, original: Snapshot) -> Iterator[None]:
         require(original == snapshot(folder))
         yield
         current = snapshot(folder)
+        require(current.root == original.root)
         require(not set(original.ids[:2]) & set(current.ids[:2]) and original.ids[2] == current.ids[2])
 
 
@@ -184,17 +193,36 @@ class Site:
     storage: Path
     contender: Path | None
     volume: Volume | None
+    root: Identity
     approved: Snapshot | None = None
     occupied: Occupancy | None = None
 
+    @contextmanager
+    def _storage_volume(self, expected_free: int) -> Iterator[None]:
+        if self.volume is None:
+            yield
+            return
+        from tests.fixtures import volume_windows
+
+        with volume_windows.layout(self.storage) as current:
+            require(self.volume.native == "\\\\?\\Volume{" + current.guid + "}\\")
+            require(current.serial == self.volume.identity[0])
+            yield
+            self.volume.check(expected_free=expected_free)
+
+    def _measure(self, delivery: int) -> Occupancy:
+        result = _measure(self.storage, delivery=delivery)
+        if self.volume:
+            require(all(serial == self.volume.identity[0] for serial, _ in result.slots))
+        return result
+
     def full(self) -> None:
         if self.contender is not None:
-            before = _measure(self.storage)
-            require(self.occupied is None or self.occupied == before)
-            _compete(self.contender, occupied=True)
-            if self.volume:
-                self.volume.check(full=True)
-            require(_measure(self.storage) == before)
+            with self._storage_volume(0):
+                before = self._measure(1)
+                require(self.occupied is None or self.occupied == before)
+                _compete(self.contender, occupied=True)
+            require(self._measure(1) == before)
             self.occupied = before
         elif self.storage == TMPFS / "shared":
             _tmpfs(0)
@@ -205,9 +233,10 @@ class Site:
         if self.contender is not None:
             require(self.occupied is not None)
             remaining = Occupancy(self.occupied.slots, None)
-            require(_measure(self.storage, delivery=0) == remaining)
-            _compete(self.contender, occupied=True)
-            require(_measure(self.storage, delivery=0) == remaining)
+            with self._storage_volume(SIZE):
+                require(self._measure(0) == remaining)
+                _compete(self.contender, occupied=True)
+            require(self._measure(0) == remaining)
         elif self.storage == TMPFS / "shared":
             require(not os.listdir(self.storage / "delivery"))
             _tmpfs(SIZE)
@@ -216,14 +245,16 @@ class Site:
         require(set(os.listdir(self.storage)) == {"slots", "delivery"})
         require(not os.listdir(self.storage / "slots") and not os.listdir(self.storage / "delivery"))
         if self.contender is not None:
-            if self.volume:
-                self.volume.check(full=False)
-            _compete(self.contender, occupied=False)
+            with self._storage_volume(CAPACITY):
+                if self.volume:
+                    self.volume.check(expected_free=CAPACITY)
+                _compete(self.contender, occupied=False)
         elif self.storage == TMPFS / "shared":
             _tmpfs(CAPACITY)
 
     def confirm_records(self, expected: Snapshot) -> None:
-        require(snapshot(self.folder) == expected)
+        self.approved = None
+        require(expected.root == self.root and snapshot(self.folder) == expected)
         self.approved = expected
 
 
@@ -233,18 +264,32 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
     if tmpfs:
         _tmpfs(CAPACITY)
     with ExitStack() as stack:
+        owned: dict[Path, Identity] = {}
+
+        def check_chain(path: Path) -> None:
+            # Mover os filhos originais para outra raiz conserva os seus índices.
+            # Conferir primeiro os antecessores criados por esta prova.
+            if path.parent in owned:
+                check_chain(path.parent)
+            require(_identity(path, directory=True) == owned[path])
+
         def own(path: Path, *, new: bool = True) -> Path:
+            if path.parent in owned:
+                check_chain(path.parent)
             if new:
                 path.mkdir(mode=0o700)
-            original = _identity(path, directory=True)
+            owned[path] = _identity(path, directory=True)
 
-            def release() -> None:
-                require(_identity(path, directory=True) == original)
-                if os.listdir(path) and sys.exception() is not None:
+            def release(error_type, error, traceback) -> None:
+                check_chain(path)
+                # O ExitStack transmite também a falha de uma libertação
+                # anterior. Não a ocultar com um erro de pasta não vazia.
+                if os.listdir(path) and error_type is not None:
                     return
+                check_chain(path)
                 path.rmdir()
 
-            stack.callback(release)
+            stack.push(release)
             return path
 
         def tree(parent: Path, name: str) -> Path:
@@ -257,7 +302,7 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
         parent = folder if volume is None else volume.folder
         storage = TMPFS / "shared" if tmpfs else tree(parent, "shared")
         contender = tree(own(parent / "contender"), "shared") if sys.platform == "win32" else None
-        site = Site(folder, storage, contender, volume)
+        site = Site(folder, storage, contender, volume, owned[folder])
         site.empty()
         try:
             yield site
@@ -265,9 +310,14 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
             # Não percorrer nem apagar uma árvore por nome. Só os três
             # originais que a CLI reviu após a recolha de todos os processos.
             verified = site.approved
+            check_chain(folder)
             if verified is not None and (sys.exception() is None or snapshot(folder) == verified):
                 require(snapshot(folder) == verified)
-                for name, identity in zip(RECORDS, verified.ids, strict=True):
+                for name, identity, data in zip(RECORDS, verified.ids, verified.contents, strict=True):
+                    check_chain(folder)
                     path = folder / name
                     require(_identity(path, directory=False) == identity)
+                    require(read_regular_file(path, MAX_RECORD) == data)
+                    require(_identity(path, directory=False) == identity)
+                    check_chain(folder)
                     path.unlink()

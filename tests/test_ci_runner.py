@@ -570,7 +570,7 @@ class CIRunnerTests(unittest.TestCase):
 
     def test_coverage_floor_and_growth(self):
         self.assertEqual(ci.MIN_TESTS,
-                         {'unit': 1006, 'browser': 16, 'keyboard': 33, 'metadata': 42})
+                         {'unit': 1025, 'browser': 16, 'keyboard': 33, 'metadata': 42})
         calls = []
 
         class Fixture(unittest.TestCase):
@@ -767,8 +767,8 @@ class CIRunnerTests(unittest.TestCase):
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_catalog_process_limits'], 6)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_catalog_verify'], 7)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_catalog_local'], 6)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_process_limits'], 10)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_process_limits_summary'], 7)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_process_limits'], 11)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_process_limits_summary'], 8)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_hardware_inventory'], 38)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_process_tree'], 9)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_queue_recovery'], 11)
@@ -784,7 +784,7 @@ class CIRunnerTests(unittest.TestCase):
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_a2_view'], 6)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_adapter_resources'], 16)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_ci_merge'], 7)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_output'], 5)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_output'], 8)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_package'], 6)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_notebook_batch'], 4)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_workspace_dossier'], 6)
@@ -799,7 +799,7 @@ class CIRunnerTests(unittest.TestCase):
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_a2_compare'], 5)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_exchange_resources'], 12)
         self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_metadata_report'], 23)
-        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_queue_verify'], 14)
+        self.assertEqual(ci.MIN_MODULE_TESTS['unit']['test_queue_verify'], 15)
         for name, modules in ci.MIN_MODULE_TESTS.items():
             self.assertEqual(sum(modules.values()), ci.MIN_TESTS[name])
             self.assertTrue(all(type(n) is int and n > 0 for n in modules.values()))
@@ -873,7 +873,7 @@ class CIRunnerTests(unittest.TestCase):
         from collections import Counter
         self.assertEqual(set(ci.REQUIRED_TESTS), set(ci.PATTERNS))
         self.assertEqual({name: len(ids) for name, ids in ci.REQUIRED_TESTS.items()},
-                         {'unit': 1006, 'browser': 16, 'keyboard': 33, 'metadata': 42})
+                         {'unit': 1025, 'browser': 16, 'keyboard': 33, 'metadata': 42})
         for name, identifiers in ci.REQUIRED_TESTS.items():
             self.assertIsInstance(identifiers, frozenset)
             counts = Counter(identifier.partition('.')[0] for identifier in identifiers)
@@ -943,15 +943,16 @@ class CIRunnerTests(unittest.TestCase):
 
         # Substituir cada identidade de diagnóstico por outra do mesmo módulo.
         # A contagem não pode mascarar a perda da interpretação das entregas.
-        module = 'test_echo_outcomes'
-        required = {name for name in ci.REQUIRED_TESTS['unit'] if name.startswith(module + '.')}
-        self.assertEqual(len(required), ci.MIN_MODULE_TESTS['unit'][module])
-        for name in sorted(required):
-            with self.subTest(name=name), patch.object(replacement, 'id', return_value=module + '.other'):
-                code, output = execute(unittest.TestSuite([replacement]), minimum=1,
-                                       module_minimums={module: 1}, required_ids=frozenset({name}))
-                self.assertEqual(code, 1)
-                self.assertIn(f'identidade obrigatória ausente: {name}', output)
+        for module in ('test_echo_outcomes', 'test_process_limits', 'test_process_limits_summary',
+                       'test_queue_verify', 'test_workspace_output', 'test_echo_storage', 'test_echo_probe'):
+            required = {name for name in ci.REQUIRED_TESTS['unit'] if name.startswith(module + '.')}
+            self.assertEqual(len(required), ci.MIN_MODULE_TESTS['unit'][module])
+            for name in sorted(required):
+                with self.subTest(name=name), patch.object(replacement, 'id', return_value=module + '.other'):
+                    code, output = execute(unittest.TestSuite([replacement]), minimum=1,
+                                           module_minimums={module: 1}, required_ids=frozenset({name}))
+                    self.assertEqual(code, 1)
+                    self.assertIn(f'identidade obrigatória ausente: {name}', output)
         self.assertEqual(calls, [])
 
     def test_required_ids_allow_growth_and_authorized_skip(self):

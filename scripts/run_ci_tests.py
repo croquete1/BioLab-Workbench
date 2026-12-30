@@ -23,7 +23,7 @@ PATTERNS = {
     'metadata': 'e2e_metadata.py',
 }
 # Pisos unitários: #321 (49827266549) e regressões #323 (49827001647),
-# 1006 IDs em 90 módulos, incluindo os limites da F02 e a recuperação.
+# 1025 IDs em 90 módulos, incluindo os limites da F02 e a recuperação.
 # Crescimento livre; reduções ou movimentos deliberados exigem revisão.
 MIN_MODULE_TESTS = {
     'unit': {
@@ -68,8 +68,8 @@ MIN_MODULE_TESTS = {
         'test_dependency_lock': 3,
         'test_docs_links': 16,
         'test_echo_outcomes': 18,
-        'test_echo_probe': 24,
-        'test_echo_storage': 6,
+        'test_echo_probe': 28,
+        'test_echo_storage': 15,
         'test_evidence_compare_once': 5,
         'test_exchange_resources': 12,
         'test_f01_artifact_smoke': 23,
@@ -93,14 +93,14 @@ MIN_MODULE_TESTS = {
         'test_panel_contract': 6,
         'test_panel_primitives': 4,
         'test_probe_capture': 12,
-        'test_process_limits': 10,
-        'test_process_limits_summary': 7,
+        'test_process_limits': 11,
+        'test_process_limits_summary': 8,
         'test_process_tree': 9,
         'test_queue_compare': 10,
         'test_queue_matching': 10,
         'test_queue_recovery': 11,
         'test_queue_summary': 11,
-        'test_queue_verify': 14,
+        'test_queue_verify': 15,
         'test_release_source': 29,
         'test_report_audit': 16,
         'test_report_audit_compare': 8,
@@ -115,7 +115,7 @@ MIN_MODULE_TESTS = {
         'test_workspace_dossier': 6,
         'test_workspace_notebook': 4,
         'test_workspace_notebook_batch': 4,
-        'test_workspace_output': 5,
+        'test_workspace_output': 8,
         'test_workspace_package': 6,
     },
     'browser': {'e2e_demo_browser': 16},

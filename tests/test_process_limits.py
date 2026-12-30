@@ -10,6 +10,35 @@ from scripts import process_limits as limits
 
 
 class LinuxLimitsTests(unittest.TestCase):
+    def test_membership_change_discards_reading_even_without_visible_limits(self):
+        from unittest.mock import patch
+
+        mount = b'1 2 0:25 / /sys/fs/cgroup ro - cgroup2 cgroup rw\n'
+
+        def read(end, inode, value, final_mount=mount):
+            with patch.object(limits, 'os') as system, \
+                    patch.object(limits, '_read_proc', side_effect=[
+                        b'0::/a\n', mount, end, final_mount]), \
+                    patch.object(limits, '_limit_file', side_effect=[None, None, value]):
+                system.major.return_value = 0
+                system.minor.return_value = 25
+                system.fstat.return_value.st_dev = 25
+                system.fstat.return_value.st_ino = inode
+                result = limits._linux()
+                self.assertEqual(system.close.call_count, 2)
+                return result
+
+        for value in (None, b'32\n'):
+            self.assertEqual(read(b'0::/a\n', 41, value, b'9' + mount), limits.Sample('unstable'))
+            self.assertEqual(read(b'0::/b\n', 41, value), limits.Sample('unstable'))
+            first = read(b'0::/a\n', 41, value)
+            self.assertEqual(first.status, 'unavailable' if value is None else 'partial')
+            second = read(b'0::/a\n', 42, value)
+            result = limits._report(first, {}, second)
+            self.assertEqual(result['limits']['status'], 'unstable')
+            self.assertIsNone(result['limits']['values'])
+            self.assertNotIn('identity', result['limits'])
+
     def test_group_and_maxima(self):
         self.assertEqual(limits._membership(b'0::/\n'), [])
         self.assertEqual(limits._membership(b'0::/user.slice/a@b.service\n'),
@@ -36,6 +65,11 @@ class LinuxLimitsTests(unittest.TestCase):
     def test_mount_is_unambiguous_root_and_matches_device(self):
         row = b'133 26 0:25 / /sys/fs/cgroup ro,nosuid,nodev - cgroup2 cgroup rw\n'
         limits._check_mount(row, 0, 25)
+        limits._check_mount(row + row.replace(b'cgroup ro', b'cgroup-other ro'), 0, 25)
+        for suffix in (b'/a', b'/a/cpu.max'):
+            nested = row.replace(b'cgroup ro', b'cgroup' + suffix + b' ro')
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                limits._check_mount(row + nested, 0, 25)
         for raw in (row + row, row.replace(b'cgroup2', b'cgroup'), row.replace(b'0:25', b'0:26'),
                     row.replace(b' / ', b' /nested '), row.replace(b'cgroup ro', b'cgroup/extra ro'), b''):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
@@ -91,8 +125,17 @@ class ObservationTests(unittest.TestCase):
 
     def test_no_identity_in_output_and_no_authority(self):
         sample = limits.Sample('observed', {'pids_max': 5}, (110000001, 420000002))
-        result = limits._report(sample, {'schema_version': 6}, sample)
-        self.assertEqual(result['inventory'], {'schema_version': 6})
+        source = {'schema_version': 6, 'graphics': {'devices': [{'index': 0}]}}
+        result = limits._report(sample, source, sample)
+        other = limits._report(sample, source, sample)
+        source['graphics']['devices'][0]['index'] = 1
+        self.assertEqual(result['inventory']['graphics']['devices'], [{'index': 0}])
+        result['inventory']['graphics']['devices'].clear()
+        self.assertEqual(other['inventory']['graphics']['devices'], [{'index': 0}])
+        self.assertEqual(source['graphics']['devices'], [{'index': 1}])
+        self.assertEqual(result['inventory']['schema_version'], 6)
+        self.assertEqual(result['limits']['values'], {'pids_max': 5})
+        sample.values.clear()
         self.assertEqual(result['limits']['values'], {'pids_max': 5})
         self.assertNotIn('420000002', json.dumps(result))
         for key in ('parent_limits_verified', 'effective_capacity_verified',

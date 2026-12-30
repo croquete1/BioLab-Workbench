@@ -67,8 +67,8 @@ def build(info: dict, resources: dict | None) -> dict:
 
 def _build_validated(info: dict, resources: dict | None) -> dict:
     # A matriz entrega comparações independentes. Não partilhar dicionários com a origem ou entre linhas.
-    snapshot = dict(info, values=None if info['values'] is None else dict(info['values']))
-    values = info['values'] or {}
+    snapshot = limits.copy_limits(info)
+    values = snapshot['values'] or {}
     memory = None
     if resources is not None:
         required = resources['values']['ram_total']['required']

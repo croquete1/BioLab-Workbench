@@ -65,21 +65,30 @@ def _validate_envelope(data: dict, scope: str, field: str) -> None:
     validate_limits(data['limits'])
 
 
+def copy_limits(info: dict) -> dict:
+    """Copiar os dois níveis mutáveis de limites já validados."""
+    values = info['values']
+    return dict(info, values=None if values is None else values.copy())
+
+
+def _projection(inventory: dict, info: dict) -> dict:
+    return dict(schema_version=1, scope='declared_process_summary', inventory_summary=inventory,
+                limits=copy_limits(info), **{key: False for key in GUARDS})
+
+
 def project(data: dict) -> dict:
     _validate_envelope(data, 'local_process_observation', 'inventory')
     inventory = validate_inventory(data['inventory'])
     system = data['inventory']['os']
     if type(system) is not str or data['limits']['source'] != GROUPS.get(system):
         raise ValueError('origem de limites inválida')
-    return dict(schema_version=1, scope='declared_process_summary', inventory_summary=inventory,
-                limits=data['limits'], **{key: False for key in GUARDS})
+    return _projection(inventory, data['limits'])
 
 
 def validate_projection(data: dict) -> dict:
     """Um resumo v1 não inclui o nome do SO. A origem do limite continua declarativa."""
     _validate_envelope(data, 'declared_process_summary', 'inventory_summary')
-    validate_summary(data['inventory_summary'])
-    return data
+    return _projection(validate_summary(data['inventory_summary']), data['limits'])
 
 
 def _ceiling(value: int | str | None, unit: str = '') -> str:
