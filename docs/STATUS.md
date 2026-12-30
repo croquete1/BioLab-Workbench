@@ -11,6 +11,8 @@ Atualizado a 2026-12-30. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ## Fase atual: F02 — Núcleo local e isolamento
 
+No [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597), a revisão `616557fa` passou nos sete perfis Linux e falhou na VM Windows. O GitHub não indica o teste que falhou nessa revisão. O [teste de integração](F02.md#integrar-a-fila-e-o-supervisor) passa a identificar o cenário e as linhas da falha. Conferir os registos do executor no novo SHA antes de atribuir a causa.
+
 Na F02.2, o [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) testa o [cancelamento com o trabalhador ainda vivo](QUEUE.md#fila-persistente-de-tarefas-f022-primeira-fatia) depois da morte do dono da fila simples. A tentativa cancelada não se repete e a saída parcial permanece intacta. Falta comprovar a contenção da árvore e o destino das áreas após perda de todas as guardas, com revisão independente e CI integral nos dois sistemas.
 
 Na F02.1, o [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) corrige a leitura de [identificadores PCI no Windows](HARDWARE.md#identificadores-pci-no-windows). Os testes sintéticos confirmam que um registo truncado ou com códigos repetidos fica sem os dois códigos e preserva os restantes dispositivos. Falta validar a matriz integral Windows e Linux no novo commit.

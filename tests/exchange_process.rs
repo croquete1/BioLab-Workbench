@@ -250,6 +250,7 @@ fn integrated_queue_observes_quota_and_original_processes_before_publication() {
             "-W",
             "error",
             "scripts/verify_local_delivery.py",
+            "--test-diagnostic",
         ])
         .stdin(Stdio::null());
     if !cfg!(debug_assertions) {
@@ -278,16 +279,35 @@ fn integrated_queue_observes_quota_and_original_processes_before_publication() {
     ]
     .map(|case| format!("F02 integração {case} {evidence} reabertura=ok\n"))
     .concat();
-    let actual = String::from_utf8(output.stdout)
-        .unwrap()
+    assert!(!output.stdout_over_limit);
+    let actual = std::str::from_utf8(&output.stdout)
+        .expect("relatório de integração em UTF-8")
         .replace("\r\n", "\n");
+    let confirmed = actual
+        .lines()
+        .zip(expected.lines())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let diagnostic = actual
+        .lines()
+        .nth(confirmed)
+        .filter(|line| {
+            line.starts_with("F02-DIAG ")
+                && line.len() <= 192
+                && line
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b" _:-".contains(&b))
+        })
+        .unwrap_or("sem diagnóstico válido");
     assert!(
         output.status.success(),
-        "integração da fila: {}",
+        "integração da fila: {}, cenários confirmados={confirmed}, {diagnostic}",
         output.status
     );
-    assert!(!output.stdout_over_limit);
-    assert_eq!(actual, expected);
+    assert!(
+        actual == expected,
+        "relatório divergente após {confirmed} cenários"
+    );
 }
 
 fn run_fixture(mode: &str, sent: &Request) -> (Result<Response, TransportError>, Invocation) {

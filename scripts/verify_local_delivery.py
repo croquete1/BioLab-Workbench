@@ -211,6 +211,35 @@ def _verify(binaries: dict[str, Path], site: Site, case: Case, *, release: bool)
         process_tree.require_no_children()
 
 
+def _diagnostic(error: Exception) -> str:
+    """Localizar a falha no código fixo sem incluir caminhos, argumentos ou mensagens."""
+    modules = {"verify_local_delivery", "delivery_space", "delivery_tree", "delivery_controller",
+               "echo_limits", "echo_probe", "echo_job", "echo_suite_guard", "metadata_build",
+               "volume_windows", "echo_windows", "echo_linux", "echo_storage", "process_tree"}
+    case = "setup"
+    owner = ""
+    frames = []
+    trace = error.__traceback__
+    while trace is not None:
+        frame = trace.tb_frame
+        if frame.f_code is main.__code__:
+            current = frame.f_locals.get("case")
+            if isinstance(current, Case):
+                case = current.name
+        if frame.f_code is _exercise.__code__:
+            child = frame.f_locals.get("child")
+            if isinstance(child, subprocess.Popen) and type(child.returncode) is int:
+                # O contexto já pode ter recolhido o dono durante a limpeza.
+                owner = f" owner:{child.returncode}"
+        module = Path(frame.f_code.co_filename).stem
+        if module in modules and frame.f_code.co_name != "require":
+            frames.append(f"{module}:{trace.tb_lineno}")
+        trace = trace.tb_next
+    category = "timeout" if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) else (
+        "io" if isinstance(error, OSError) else "check")
+    return f"F02-DIAG {case} {category}{owner} {' '.join(frames[-5:])}\n"
+
+
 def main() -> int:
     require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)
     require(Path.cwd().resolve() == ROOT and sys.platform in ("win32", "linux"))
@@ -242,9 +271,14 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    diagnostic = sys.argv[1:2] == ["--test-diagnostic"]
+    if diagnostic:
+        del sys.argv[1]
     try:
         exit_cli(main())
     except Unavailable:
         exit_cli(report_error("BLOCKED_ENVIRONMENT · Falta o volume NTFS descartável preparado.", 3))
-    except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError):
+    except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        if diagnostic:
+            write_complete(sys.stdout, _diagnostic(error))
         exit_cli(report_error("F02 sem confirmação da entrega, da quota ou da saída da árvore.", 1))

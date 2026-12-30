@@ -18,6 +18,22 @@ FRAME = (b"contract\t1\nrequest_id\t17\nadapter_id\tfixture-adapter\nadapter_ver
 
 
 class EchoProbeTests(unittest.TestCase):
+    def test_delivery_diagnostic_identifies_stage_without_external_text(self):
+        from scripts import verify_local_delivery as delivery
+
+        for error, kind in [(PermissionError("PRIVATE"), "io"),
+                            (subprocess.TimeoutExpired("PRIVATE", 1), "timeout"),
+                            (limits.ObservationError("PRIVATE"), "check")]:
+            with self.subTest(kind=kind), patch.object(delivery, "_json", side_effect=error):
+                try:
+                    delivery._check_report(b"PRIVATE", False)
+                except type(error) as failure:
+                    message = delivery._diagnostic(failure)
+                else:
+                    self.fail("falha simulada não observada")
+                self.assertRegex(message, rf"^F02-DIAG setup {kind} verify_local_delivery:[0-9]+\n\Z")
+                self.assertLessEqual(len(message), 192)
+
     def invoke(self, mode, frame=FRAME):
         with tempfile.TemporaryDirectory() as root:
             env = {key: os.environ[key] for key in ("WINDIR", "SystemRoot") if key in os.environ}
