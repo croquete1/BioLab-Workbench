@@ -313,6 +313,7 @@ COMMON = {
         'explicit_interruptions_are_selective_and_persist_without_reopen',
         'extra_fields_and_oversized_files_are_rejected',
         'failed_save_leaves_memory_and_disk_unchanged',
+        'forced_owner_death_allows_cancellation_while_worker_is_still_alive',
         'forced_owner_death_preserves_orphan_during_sibling_cleanup',
         'forced_owner_death_releases_handle_and_recovers_running_metadata',
         'id_range_is_bounded_and_the_queue_stays_reopenable',

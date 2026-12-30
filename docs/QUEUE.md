@@ -32,7 +32,7 @@ Biblioteca de estado persistente das tarefas e pasta exclusiva de cada tentativa
 biolab-core describe-queue 1 < fila.tsv
 ```
 
-O alvo `queue` tem 62 testes ativos em Linux e 60 em Windows, três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` tem 74 testes. O alvo `recovery` tem 132 em Linux e 131 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
+O CI exige no alvo `queue` 63 testes ativos em Linux e 61 em Windows, além de três auxiliares executados em subprocessos e três medições manuais. O alvo `queue_cli` exige 84 testes. O alvo `recovery` exige 145 em Linux e 144 em Windows. Cobrem reabertura e mudança de diretório, 14 documentos corrompidos, 10 000 tarefas, limites de tentativas, idempotência, conflito entre oito aberturas e preservação do bloqueio e de temporários alheios. As duas provas de ligações simbólicas da fila só correm em Unix. A prova de persistência injeta falhas antes e depois do `rename` e verifica também a memória e os índices FIFO.
 
 O bloqueio só coordena escritores cooperantes sobre o mesmo sidecar estável. A substituição exige o mesmo sistema de ficheiros local. As provas não simulam um corte de energia nem abrangem partilhas de rede.
 
@@ -112,7 +112,9 @@ Antes de pedir cancelamento, conferir `check_process_cancellation(id, attempt, a
 
 Prova local com `cargo test --locked --offline --test exchange_process --test queue`. Dois testes adicionais de comunicação usam apenas a fixture Python própria. Cobrem saída 23 com resposta válida, saída zero com resposta truncada, paragem e espera de filhos bloqueados em stdin, prazo monotónico, reabertura e confirmação antiga depois de nova tentativa. A falha de criação e a rejeição são observações sintéticas. Um terceiro teste cobre troca de adaptador, repetição, excesso de entradas, validação antes do cancelamento e falha de escrita sem alterações parciais.
 
-A regressão de morte abrupta liga dois processos de teste por um pipe. O teste conserva os dois handles. Após terminar à força o proprietário da fila, verifica que o trabalhador cooperante recebe EOF, sai com sucesso e é recolhido antes de reabrir a fila em interrupted. O prazo de segurança termina o trabalhador se não sair. Os dois processos são filhos do teste. Não se demonstrou controlo de descendentes arbitrários.
+As [regressões de morte abrupta](../tests/queue.rs) ligam dois processos de teste por um pipe. O teste conserva os dois handles. Em dois cenários, após a morte forçada do proprietário da fila, o trabalhador cooperante recebe EOF, sai e é recolhido antes da reabertura.
+
+No terceiro cenário, o trabalhador recebe EOF e aguarda um sinal do teste. Enquanto continua vivo, a fila simples passa de `running` a `interrupted` e aceita o cancelamento. Outra abertura conserva a mesma tarefa e tentativa, rejeita o resultado tardio e mantém o marcador e a saída parcial. O teste verifica pelo handle que o trabalhador ainda está vivo antes de o libertar e aguarda a saída. Se o prazo expirar, termina o trabalhador e reprova o ensaio. Ambos os processos são filhos do teste. Esta prova não demonstra contenção de descendentes nem autoriza a remoção de áreas após perda de todas as guardas.
 
 A biblioteca não inicia, sinaliza ou espera processos. A classificação recebe a causa da paragem do supervisor, sem a inferir de um código de saída. Não autentica a origem, não identifica árvores de processos nem deteta filhos órfãos. Uma saída técnica bem-sucedida não valida resultados científicos. A integração de um executor continua sujeita às condições de revisão e isolamento do roadmap.
 
