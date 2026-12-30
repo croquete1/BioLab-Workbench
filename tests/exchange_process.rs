@@ -218,6 +218,12 @@ fn integrated_queue_observes_quota_and_original_processes_before_publication() {
         "HOME",
         "USERPROFILE",
         // Localização das Build Tools MSVC só no controlador de compilação.
+        #[cfg(windows)]
+        "LIB",
+        #[cfg(windows)]
+        "INCLUDE",
+        #[cfg(windows)]
+        "LIBPATH",
         "ProgramFiles",
         "ProgramFiles(x86)",
         "ProgramW6432",

@@ -12,6 +12,51 @@ from tests.probe_environment import probe_environment
 
 
 class MetadataBuildTests(unittest.TestCase):
+    def test_integration_build_uses_private_targets_and_restores_parent_on_failure(self):
+        original = self.files[build.CORE]
+        with probe_environment(CARGO_TARGET_DIR=str(self.target)), original.open('rb') as held:
+            with self.assertRaises(build.BuildFailure), build.integration_target():
+                private = build.target_directory()
+                self.assertEqual(private.parent, self.target)
+                self.assertNotEqual(private, original.parent)
+                with build.integration_target():
+                    nested = build.target_directory()
+                    self.assertNotEqual(nested, private)
+                    self.assertEqual(nested.parent, private)
+                self.assertFalse(nested.exists())
+                self.assertEqual(build.target_directory(), private)
+                files = build.expected_files(private, integrated=True)
+                report = self.messages(self.artifacts(files))
+                result = subprocess.CompletedProcess([], 0, stdout=report)
+                with patch.object(build.subprocess, 'run', return_value=result) as invoke:
+                    self.assertEqual(build.build_producers(integrated=True), files)
+                    self.assertEqual(invoke.call_args.kwargs['env']['CARGO_TARGET_DIR'], str(private))
+                    self.assertIn(str(private), invoke.call_args.args[0])
+                    result.returncode = 101
+                    build.build_producers(integrated=True)
+            self.assertFalse(private.exists())
+            self.assertEqual(build.target_directory(), self.target)
+            self.assertEqual(held.read(), b'fixture')
+            self.assertEqual(original.read_bytes(), b'fixture')
+
+    def test_integration_build_restores_absent_target_and_redacts_cargo_errors(self):
+        from scripts.verify_local_delivery import _diagnostic
+
+        with patch.object(os, 'environ', {}), patch.object(build, 'ROOT', self.root):
+            with build.integration_target():
+                private = build.target_directory()
+                self.assertEqual(private.parent, self.root / 'target')
+            self.assertNotIn('CARGO_TARGET_DIR', os.environ)
+            self.assertFalse(private.exists())
+        for token, category in ((b'os error 32)', 'sharing'), (b'LNK1104', 'link-input'),
+                                (b'os error 5)', 'access'), (b'other', 'build')):
+            result = subprocess.CompletedProcess([], 101, stdout=b'PRIVATE', stderr=b'PRIVATE ' + token)
+            with self.subTest(category=category):
+                error = build.BuildFailure(result)
+                self.assertEqual((error.code, error.category), (101, category))
+                self.assertNotIn('PRIVATE', str(error))
+                self.assertEqual(_diagnostic(error).split(), ['F02-DIAG', 'setup', 'cargo:101', category])
+
     def setUp(self):
         private = tempfile.TemporaryDirectory()
         self.addCleanup(private.cleanup)

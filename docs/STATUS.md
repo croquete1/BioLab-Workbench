@@ -11,6 +11,8 @@ Atualizado a 2026-12-30. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ## Fase atual: F02 — Núcleo local e isolamento
 
+F02.2 · O relatório Windows de `ca024b5d` localizou a falha na compilação offline antes de qualquer cenário. O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) separa os [executáveis da integração](F02.md#integrar-a-fila-e-o-supervisor) dos restantes testes em Windows. Com o executável original aberto, o destino partilhado falhou localmente com erro 32 e o privado passou. Falta confirmar o resultado na VM. O relatório anterior não identifica o erro interno do Cargo.
+
 F02.2 · O [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) corrige o encerramento do canal da guarda do perfil Windows após uma recusa inicial. A revisão anterior `88c1d4de` passou nos sete perfis Linux e falhou na VM Windows. Falta o relatório da VM para relacionar essa falha com a recusa local. Revalidar os dois sistemas e a custódia após perda das guardas antes de integrar.
 
 No [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597), a revisão `616557fa` passou nos sete perfis Linux e falhou na VM Windows. O GitHub não indica o teste que falhou nessa revisão. O [teste de integração](F02.md#integrar-a-fila-e-o-supervisor) passa a identificar o cenário e as linhas da falha. Conferir os registos do executor no novo SHA antes de atribuir a causa.

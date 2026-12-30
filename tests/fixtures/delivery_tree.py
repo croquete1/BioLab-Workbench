@@ -250,6 +250,7 @@ def lose_controller(site: Site, *, release: bool) -> None:
     for name in (
         "HOME", "USERPROFILE", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
         "PROGRAMDATA", "SystemDrive", "APPDATA", "LOCALAPPDATA", "TMP", "TEMP", "TMPDIR",
+        *(("LIB", "INCLUDE", "LIBPATH") if sys.platform == "win32" else ()),
         "CARGO_HOME", "CARGO_TARGET_DIR", "CARGO_BUILD_JOBS", "CARGO_INCREMENTAL",
         "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "PATH",
     ):

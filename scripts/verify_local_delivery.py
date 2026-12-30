@@ -23,7 +23,7 @@ from tests.fixtures.ntfs_probe import Unavailable, prepared
 from tests.fixtures.echo_limits import require
 from tests.fixtures.echo_probe import CANCELLED, OWNER_LOST, REFUSED, require_descriptor
 from tests.fixtures.echo_storage import CAPACITY, MAX_SLOTS, SIZE
-from tests.metadata_build import CORE, GUARDED, build_producers
+from tests.metadata_build import BuildFailure, CORE, GUARDED, build_producers, integration_target
 
 COUNT = MAX_SLOTS - 1
 UNCONFIRMED = 26
@@ -237,6 +237,8 @@ def _diagnostic(error: Exception) -> str:
         trace = trace.tb_next
     category = "timeout" if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) else (
         "io" if isinstance(error, OSError) else "check")
+    if isinstance(error, BuildFailure):
+        category = f"cargo:{error.code} {error.category}"
     return f"F02-DIAG {case} {category}{owner} {' '.join(frames[-5:])}\n"
 
 
@@ -257,6 +259,8 @@ def main() -> int:
         require_descriptor()
         if sys.platform == "linux":
             guard._linux_start()
+        else:
+            stack.enter_context(integration_target())
         binaries = build_producers(integrated=True, release=release)
         require_descriptor()
         quota = "aplicação-Windows" if sys.platform == "win32" else "reservas"

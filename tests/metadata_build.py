@@ -1,9 +1,11 @@
 """Compilar e confirmar os produtores próprios usados pela bateria de metadados."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 from scripts.hardware_summary import reject_constant, unique_object
 
@@ -15,6 +17,20 @@ SUFFIX = '.exe' if sys.platform == 'win32' else ''
 MAX_REPORT_BYTES = 1024 * 1024
 
 
+class BuildFailure(RuntimeError):
+    """Classificar a recusa sem publicar argumentos, caminhos ou saídas do Cargo."""
+
+    def __init__(self, result):
+        self.code = result.returncode
+        reports = (result.stderr or b'', result.stdout or b'')
+        self.category = next((name for token, name in (
+            (b'os error 32)', 'sharing'), (b'os error 5)', 'access'),
+            (b'LNK1104', 'link-input'), (b'LNK1181', 'link-input'),
+            (b'no matching package', 'offline-cache'), (b'link.exe', 'linker'),
+        ) if any(token in data for data in reports)), 'build')
+        super().__init__(f'falha na compilação offline dos produtores ({self.code})')
+
+
 def target_directory() -> Path:
     value = os.environ.get('CARGO_TARGET_DIR', 'target')
     if not value or value.startswith(('\\\\', '//')):
@@ -23,6 +39,24 @@ def target_directory() -> Path:
     if path.anchor and not path.is_absolute():
         raise ValueError('destino de compilação ambíguo')
     return (ROOT / path).resolve()
+
+
+@contextmanager
+def integration_target():
+    """Só no controlador autónomo, antes de abrir processos ou iniciar cenários."""
+    parent = target_directory()
+    parent.mkdir(parents=True, exist_ok=True)
+    previous = os.environ.get('CARGO_TARGET_DIR')
+    with tempfile.TemporaryDirectory(prefix='f02-', dir=parent) as private:
+        # Também o controlador descartável tem de rever os mesmos dois alvos.
+        os.environ['CARGO_TARGET_DIR'] = private
+        try:
+            yield
+        finally:
+            if previous is None:
+                del os.environ['CARGO_TARGET_DIR']
+            else:
+                os.environ['CARGO_TARGET_DIR'] = previous
 
 
 def expected_files(target: Path, *, integrated=False, release=False) -> dict[str, Path]:
@@ -90,5 +124,5 @@ def build_producers(*, integrated=False, release=False) -> dict[str, Path]:
         env=dict(os.environ, RUSTUP_AUTO_INSTALL='0', CARGO_NET_OFFLINE='true'),
     )
     if result.returncode:
-        raise RuntimeError(f'falha na compilação offline dos produtores ({result.returncode})')
+        raise BuildFailure(result)
     return verify_artifacts(result.stdout, target, integrated=integrated, release=release)
