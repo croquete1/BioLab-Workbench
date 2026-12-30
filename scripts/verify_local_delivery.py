@@ -18,7 +18,7 @@ from scripts.cli_exit import exit_cli, report_error, write_complete
 from scripts.hardware_summary import reject_constant, unique_object
 from tests.fixtures import echo_limits as limits, echo_suite_guard as guard, process_tree
 from tests.fixtures.delivery_space import Site, area, retain, snapshot
-from tests.fixtures.delivery_tree import WITNESS_LOST, lose_controller, observe, require_refusal
+from tests.fixtures.delivery_tree import JobCountMismatch, WITNESS_LOST, lose_controller, observe, require_refusal
 from tests.fixtures.ntfs_probe import Unavailable, check_preparation, prepared
 from tests.fixtures.echo_limits import require
 from tests.fixtures.echo_probe import CANCELLED, OWNER_LOST, REFUSED, require_descriptor
@@ -250,7 +250,17 @@ def _diagnostic(error: Exception) -> str:
         "io" if isinstance(error, OSError) else "check")
     if isinstance(error, BuildFailure):
         category = f"cargo:{error.code} {error.category}"
-    return f"F02-DIAG {case} {category}{owner} {' '.join(frames[-5:])}\n"
+    if isinstance(error, JobCountMismatch):
+        category += f" active:{error.active} total:{error.total} expected:{error.expected}"
+        if error.initial is not None:
+            category += f" initial:{error.initial}"
+    recent = frames[-5:]
+    prefix = f"F02-DIAG {case} {category}{owner}"
+    # A ponte Rust recusa linhas de diagnóstico acima de 192 caracteres.
+    # Preservar os contadores e os frames mais próximos da falha.
+    while recent and len(prefix) + 2 + len(" ".join(recent)) > 192:
+        recent.pop(0)
+    return f"{prefix} {' '.join(recent)}\n"
 
 
 def main() -> int:

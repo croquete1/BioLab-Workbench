@@ -26,6 +26,23 @@ if TYPE_CHECKING:
     from tests.fixtures.echo_job import JobView
 
 
+class JobCountMismatch(limits.ObservationError):
+    """Contadores agregados; nunca incluir PIDs, nomes ou caminhos."""
+
+    def __init__(self, total: int, active: int, expected: int, initial: int | None = None) -> None:
+        super().__init__("unexpected passive Job count")
+        self.total = total
+        self.active = active
+        self.expected = expected
+        self.initial = initial
+
+
+def _require_passive_count(view: JobView, expected: int) -> None:
+    total, active = view.passive_counts()
+    if active != expected:
+        raise JobCountMismatch(total, active, expected)
+
+
 @dataclass(frozen=True)
 class WindowsTree:
     view: JobView
@@ -33,6 +50,7 @@ class WindowsTree:
     worker: int
     others: tuple[int, ...]
     profile: Path
+    total: int
 
     @classmethod
     def capture(cls, view: JobView, owner: int, witness: int, stack: ExitStack,
@@ -42,7 +60,8 @@ class WindowsTree:
         # O Job exterior não impõe nenhum limite nem termina processos.
         # Os auxiliares transitórios da medição já saíram nesta barreira.
         count = 5 + int(controller is not None)
-        require(view.passive_counts()[1] == count)
+        total, active = view.passive_counts()
+        require(active == count)
         ids = view.active_ids(count)
         require(owner in ids and witness in ids and owner != witness)
         if controller is not None:
@@ -55,7 +74,8 @@ class WindowsTree:
         worker = handles.pop(worker_id)
         witness_handle = handles.pop(witness)
         require(view.active_ids(count) == ids)
-        return cls(view, witness_handle, worker, tuple(handles.values()), profile)
+        require(view.passive_counts() == (total, count))
+        return cls(view, witness_handle, worker, tuple(handles.values()), profile, total)
 
     def finish(self, owner: int, expected: int, *, killed: subprocess.Popen | None = None) -> None:
         from tests.fixtures.echo_profile import _require_removed
@@ -72,9 +92,29 @@ class WindowsTree:
         else:
             require(worker == int(expected == CANCELLED) and others == [0, 1 if lost else expected])
         _require_removed(self.profile)
-        require(self.view.passive_counts()[1] == (0 if lost else 1))
+        if killed is not None:
+            self._confirm_double_loss()
+        else:
+            _require_passive_count(self.view, 0 if lost else 1)
         if not lost:
             require(self.view.active_ids(1) == {owner})
+
+    def _confirm_double_loss(self) -> None:
+        # Os cinco processos originais já terminaram e o perfil desapareceu.
+        # A contagem exterior pode ainda estar a estabilizar. Apenas observar
+        # durante a mesma janela de 2 s usada para a família Windows; nenhuma
+        # nova associação, subida de contagem, terminação ou aceitação sem zero.
+        deadline = time.monotonic() + 2
+        previous = len(self.others) + 3
+        while True:
+            total, active = self.view.passive_counts()
+            remaining = deadline - time.monotonic()
+            if total != self.total or active > previous or remaining <= 0:
+                raise JobCountMismatch(total, active, 0, self.total)
+            if active == 0:
+                return
+            previous = active
+            time.sleep(min(0.01, remaining))
 
 
 @dataclass(frozen=True)
@@ -156,7 +196,7 @@ class GuardedOwner:
         if self.view is None:
             process_tree.require_no_children()
         else:
-            require(self.view.passive_counts()[1] == 0)
+            _require_passive_count(self.view, 0)
 
 
 def _environment(folder: Path, storage: Path) -> dict[str, str]:

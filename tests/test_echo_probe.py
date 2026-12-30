@@ -20,11 +20,12 @@ FRAME = (b"contract\t1\nrequest_id\t17\nadapter_id\tfixture-adapter\nadapter_ver
 class EchoProbeTests(unittest.TestCase):
     def test_double_loss_requires_original_owner_exit_and_empty_job(self):
         from unittest.mock import MagicMock
+        from tests.fixtures import delivery_tree
         from tests.fixtures.delivery_tree import WindowsTree, WITNESS_LOST
 
         view = MagicMock()
         view.exit_code.side_effect = {11: 1, 12: 0, 13: 0, 14: 0}.__getitem__
-        tree = WindowsTree(view, 11, 12, (13, 14), Path("profile"))
+        tree = WindowsTree(view, 11, 12, (13, 14), Path("profile"), 5)
         with patch("tests.fixtures.echo_profile._require_removed") as removed:
             owner = MagicMock(pid=10)
             owner.poll.return_value = 1
@@ -35,8 +36,63 @@ class EchoProbeTests(unittest.TestCase):
                 owner.pid = pid
                 owner.poll.return_value = status
                 view.passive_counts.return_value = (5, active)
-                with self.subTest(pid=pid, status=status, active=active), self.assertRaises(limits.ObservationError):
+                with self.subTest(pid=pid, status=status, active=active), \
+                        patch.object(delivery_tree.time, "monotonic", side_effect=[0, 2]), \
+                        self.assertRaises(limits.ObservationError):
                     tree.finish(10, WITNESS_LOST, killed=owner)
+
+            from scripts import verify_local_delivery as delivery
+
+            owner.pid, owner.poll.return_value = 10, 1
+            for total, active in ((5, 1), (12, 4), (4294967295, 4294967295)):
+                view.passive_counts.reset_mock()
+                view.passive_counts.return_value = (total, active)
+                with self.subTest(total=total, active=active), \
+                        patch.object(delivery_tree.time, "monotonic", side_effect=[0, 2]):
+                    try:
+                        tree.finish(10, WITNESS_LOST, killed=owner)
+                    except limits.ObservationError as error:
+                        message = delivery._diagnostic(error)
+                    else:
+                        self.fail("Job não vazio aceite")
+                    self.assertIn(f"active:{active} total:{total} expected:0", message)
+                    self.assertLessEqual(len(message), 192)
+                    self.assertRegex(message, r"^F02-DIAG [a-zA-Z0-9 _:-]+\n\Z")
+                    view.passive_counts.assert_called_once_with()
+
+            # Todos os handles originais já confirmaram a saída. A contagem
+            # deve estabilizar em zero, sem novas associações.
+            view.passive_counts.reset_mock()
+            view.passive_counts.side_effect = [(5, 1), (5, 0)]
+            with patch.object(delivery_tree.time, "monotonic", side_effect=[0, 0, 0.01, 0.02, 0.02]), \
+                    patch.object(delivery_tree.time, "sleep"):
+                tree.finish(10, WITNESS_LOST, killed=owner)
+            self.assertEqual(view.passive_counts.call_count, 2)
+            for counts, ticks in (
+                ([(5, 1), (6, 0)], [0, 0.1, 0.2]),
+                ([(5, 1), (5, 2)], [0, 0.1, 0.2]),
+                ([(5, 1), (5, 1)], [0, 0.1, 2]),
+                ([(5, 1), (5, 0)], [0, 0.1, 2]),
+                ([(6, 0)], [0, 0.1]),
+                ([(5, 6)], [0, 0.1]),
+            ):
+                view.passive_counts.side_effect = counts
+                with self.subTest(counts=counts, ticks=ticks), \
+                        patch.object(delivery_tree.time, "monotonic", side_effect=ticks), \
+                        patch.object(delivery_tree.time, "sleep"), self.assertRaises(limits.ObservationError):
+                    tree.finish(10, WITNESS_LOST, killed=owner)
+
+        captured = MagicMock()
+        captured.active_ids.return_value = {10, 11, 12, 13, 14}
+        captured.witness.side_effect = lambda stack, pid: pid
+        from types import SimpleNamespace
+        windows = SimpleNamespace(observe_container=lambda handle: Path("profile") if handle == 12 else None)
+        with patch.dict(sys.modules, {"tests.fixtures.echo_windows": windows}):
+            captured.passive_counts.side_effect = [(5, 5), (5, 5)]
+            self.assertEqual(WindowsTree.capture(captured, 10, 11, MagicMock()).total, 5)
+            captured.passive_counts.side_effect = [(5, 5), (6, 5)]
+            with self.assertRaises(limits.ObservationError):
+                WindowsTree.capture(captured, 10, 11, MagicMock())
 
     def test_profile_owner_failure_never_receives_release_before_readiness(self):
         from unittest.mock import MagicMock
