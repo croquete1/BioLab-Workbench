@@ -223,7 +223,7 @@ def _diagnostic(error: Exception) -> str:
     """Localizar a falha no código fixo sem incluir caminhos, argumentos ou mensagens."""
     modules = {"verify_local_delivery", "delivery_space", "delivery_tree", "delivery_controller",
                "echo_limits", "echo_probe", "echo_job", "echo_suite_guard", "metadata_build",
-               "volume_windows", "echo_windows", "echo_linux", "echo_storage", "process_tree"}
+               "volume_windows", "ntfs_probe", "echo_windows", "echo_linux", "echo_storage", "process_tree"}
     case = "setup"
     owner = ""
     frames = []
@@ -232,7 +232,10 @@ def _diagnostic(error: Exception) -> str:
         frame = trace.tb_frame
         if frame.f_code is main.__code__:
             current = frame.f_locals.get("case")
-            if isinstance(current, Case):
+            phase = frame.f_locals.get("phase")
+            if phase in ("cleanup", "descriptor", "publish"):
+                case = phase
+            elif isinstance(current, Case):
                 case = current.name
         if frame.f_code is _exercise.__code__:
             child = frame.f_locals.get("child")
@@ -257,14 +260,16 @@ def main() -> int:
     release = args[:1] == ["--release"]
     args = args[int(release):]
     tmpfs = args == ["--prove-tmpfs"]
+    ntfs = args[:1] == ["--prove-ntfs"] and len(args) <= 2
+    if args and not (tmpfs or ntfs):
+        return 64
+    require(not tmpfs or sys.platform == "linux")
+    require_descriptor()
+    rows = []
     with ExitStack() as stack:
         volume = None
-        if args[:1] == ["--prove-ntfs"] and len(args) <= 2:
+        if ntfs:
             volume = stack.enter_context(prepared(args[1] if len(args) == 2 else ""))
-        elif args and not tmpfs:
-            return 64
-        require(not tmpfs or sys.platform == "linux")
-        require_descriptor()
         if sys.platform == "linux":
             guard._linux_start()
         else:
@@ -278,7 +283,13 @@ def main() -> int:
         for case in Case:
             with area(tmpfs=tmpfs, volume=volume) as site:
                 _verify(binaries, site, case, release=release)
-            write_complete(sys.stdout, f"F02 integração {case.value} {quota}={CAPACITY} {empty} reabertura=ok\n")
+            rows.append(f"F02 integração {case.value} {quota}={CAPACITY} {empty} reabertura=ok\n")
+        # A saída dos contextos ainda pode recusar a recuperação do espaço.
+        phase = "cleanup"
+    phase = "descriptor"
+    require_descriptor()
+    phase = "publish"
+    write_complete(sys.stdout, "".join(rows))
     return 0
 
 

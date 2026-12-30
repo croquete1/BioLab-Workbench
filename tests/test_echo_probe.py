@@ -123,6 +123,70 @@ class EchoProbeTests(unittest.TestCase):
             self.assertEqual(result.stderr, b"")
             return result.returncode, result.stdout
 
+    def test_delivery_publishes_only_after_final_checks(self):
+        from contextlib import contextmanager, nullcontext
+        from io import StringIO
+        from types import SimpleNamespace
+        from scripts import verify_local_delivery as delivery
+
+        flags = SimpleNamespace(isolated=True, no_site=True)
+        for mode, platform, quota in (("--prove-ntfs", "win32", "NTFS"),
+                                      ("--prove-tmpfs", "linux", "tmpfs"),
+                                      ("", "win32", "aplicação-Windows")):
+            for failure in ("descriptor", "case", "cleanup", "final", None):
+                if mode == "--prove-tmpfs" and failure == "cleanup":
+                    continue
+                args = [mode, "X"] if mode == "--prove-ntfs" else ([mode] if mode else [])
+                runtime = SimpleNamespace(flags=flags, dont_write_bytecode=True, platform=platform,
+                                          argv=["verify", *args], stdout=StringIO())
+                seen = []
+
+                @contextmanager
+                def resource(*args):
+                    seen.append("enter")
+                    yield object()
+                    if failure == "cleanup":
+                        raise OSError("cleanup")
+
+                def verify(binaries, site, case, *, release):
+                    seen.append(case)
+                    if failure == "case" and case == delivery.Case.CANCEL:
+                        raise limits.ObservationError("cancel")
+
+                def descriptor():
+                    if failure == "descriptor" or (failure == "final" and delivery.Case.BOTH in seen):
+                        raise limits.ObservationError("descriptor")
+
+                target = nullcontext if mode else resource
+                with (self.subTest(mode=mode, failure=failure),
+                      patch.object(delivery, "ROOT", Path.cwd().resolve()),
+                      patch.object(delivery, "sys", runtime),
+                      patch.object(delivery, "prepared", resource),
+                      patch.object(delivery, "integration_target", target),
+                      patch.object(delivery.guard, "_linux_start"),
+                      patch.object(delivery, "require_descriptor", descriptor),
+                      patch.object(delivery, "build_producers", return_value={}),
+                      patch.object(delivery, "area", return_value=nullcontext()),
+                      patch.object(delivery, "_verify", verify)):
+                    if failure:
+                        try:
+                            delivery.main()
+                        except (limits.ObservationError, OSError) as error:
+                            stage = {"descriptor": "setup", "case": "CANCEL",
+                                     "cleanup": "cleanup", "final": "descriptor"}[failure]
+                            self.assertTrue(delivery._diagnostic(error).startswith(f"F02-DIAG {stage} "))
+                        else:
+                            self.fail("falha simulada sem recusa")
+                        self.assertEqual(runtime.stdout.getvalue(), "")
+                        if failure == "descriptor":
+                            self.assertEqual(seen, [])
+                    else:
+                        self.assertEqual(delivery.main(), 0)
+                        rows = runtime.stdout.getvalue().splitlines()
+                        self.assertEqual(len(rows), 8)
+                        for case, row in zip(delivery.Case, rows, strict=True):
+                            self.assertIn(f"{case.value} {quota}=2097152 ", row)
+
     def test_bundle_is_pinned_and_content_changes_require_another_descriptor(self):
         current = DESCRIPTOR.read_bytes().replace(b"\r\n", b"\n")
         self.assertEqual(probe.fixture_descriptor(), current)
