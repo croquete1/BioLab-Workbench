@@ -198,6 +198,12 @@ class EchoProbeTests(unittest.TestCase):
     def test_delivery_diagnostic_identifies_stage_without_external_text(self):
         from scripts import verify_local_delivery as delivery
 
+        steps = ("create", "submit", "reserve", "launch", "issue", "input", "handshake", "notify")
+        for code, stage in enumerate(steps, 41):
+            self.assertEqual(delivery._owner_status(code), f" owner:{code} stage:{stage}")
+        for code in (-1, 0, 24, 30, 40, 49):
+            self.assertEqual(delivery._owner_status(code), f" owner:{code}")
+
         denied = PermissionError("PRIVATE")
         denied.winerror = 5
         for error, kind in [(PermissionError("PRIVATE"), "io"),

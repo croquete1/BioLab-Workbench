@@ -220,6 +220,15 @@ def _verify(binaries: dict[str, Path], site: Site, case: Case, *, release: bool)
         process_tree.require_no_children()
 
 
+def _owner_status(code: int) -> str:
+    # Etapas fixas de examples/guarded_echo.rs. Nunca reproduzir texto do filho.
+    stage = {
+        41: "create", 42: "submit", 43: "reserve", 44: "launch",
+        45: "issue", 46: "input", 47: "handshake", 48: "notify",
+    }.get(code)
+    return f" owner:{code}" + (f" stage:{stage}" if stage else "")
+
+
 def _diagnostic(error: Exception) -> str:
     """Localizar a falha no código fixo sem incluir caminhos, argumentos ou mensagens."""
     modules = {"verify_local_delivery", "delivery_space", "delivery_tree", "delivery_controller",
@@ -242,7 +251,7 @@ def _diagnostic(error: Exception) -> str:
             child = frame.f_locals.get("child")
             if isinstance(child, subprocess.Popen) and type(child.returncode) is int:
                 # O contexto já pode ter recolhido o dono durante a limpeza.
-                owner = f" owner:{child.returncode}"
+                owner = _owner_status(child.returncode)
         module = Path(frame.f_code.co_filename).stem
         if module in modules and frame.f_code.co_name != "require":
             frames.append(f"{module}:{trace.tb_lineno}")

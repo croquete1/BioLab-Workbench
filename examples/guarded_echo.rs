@@ -129,20 +129,31 @@ impl Drop for Witness {
     }
 }
 
-fn deliver(queue: &mut EchoQueue, attempt: &mut EchoAttempt, root: &Path) -> Result<u8> {
+fn deliver(
+    queue: &mut EchoQueue,
+    attempt: &mut EchoAttempt,
+    root: &Path,
+    refusal: &mut u8,
+) -> Result<u8> {
     let deadline = Instant::now() + Duration::from_secs(queue.descriptor().requirements.timeout_s);
+    *refusal = 44;
     let mut owner = Witness::launch(root)?;
     let id = owner.0.id();
+    *refusal = 45;
     let (request, mut delivery, signal) = queue.issue_delivery(attempt, &mut owner.0)?;
+    *refusal = 46;
     let message = queue.delivery_message(&request)?;
     let mut input = queue.take_delivery_input(attempt, &mut delivery, &signal, &message)?;
+    *refusal = 47;
     let (mut signal, mut input) = bounded(deadline, move || {
         input.write_all(&message)?;
         input.flush()?;
         Ok((signal.read_ready()?, input))
     })?;
+    *refusal = 48;
     notify(b"READY")?;
     notify(&id.to_be_bytes())?;
+    *refusal = REFUSED;
     let decision = bounded(deadline, || io::stdin().lock().bytes().next().transpose())?;
     let choice = match decision {
         Some(b'G') => DeliveryChoice::Continue,
@@ -265,7 +276,7 @@ fn reopen(path: &Path, root: &Path, contract: &EchoContract, deadline: Instant) 
     Ok(0)
 }
 
-fn run() -> Result<u8> {
+fn run(refusal: &mut u8) -> Result<u8> {
     require(std::env::args_os().len() == 1 && cfg!(any(windows, target_os = "linux")))?;
     let deadline = Instant::now() + Duration::from_secs(10);
     let role = bounded(deadline, byte)?;
@@ -301,16 +312,26 @@ fn run() -> Result<u8> {
     if role == b'R' {
         return reopen(state, &root, &contract, deadline);
     }
+    *refusal = 41;
     let mut queue = EchoQueue::create_shared(state, &root, &contract)?;
     let keys = (1..=MAX_SLOTS)
         .map(|id| format!("integrated-{id}"))
         .collect::<Vec<_>>();
+    *refusal = 42;
     let ids = queue.submit(&keys.iter().map(String::as_str).collect::<Vec<_>>())?;
+    *refusal = 43;
     let mut attempts = queue.start(&ids[..SHARED_QUEUE_SLOTS])?;
     require(queue.reserved_bytes() == SHARED_QUEUE_SLOTS * SLOT_BYTES)?;
-    deliver(&mut queue, &mut attempts[0], &root)
+    deliver(&mut queue, &mut attempts[0], &root, refusal)
 }
 
 fn main() -> ExitCode {
-    ExitCode::from(run().unwrap_or(REFUSED))
+    // Só a prova NTFS distingue falhas anteriores a READY. A reabertura,
+    // a recusa de volume e a entrega iniciada mantêm os códigos originais.
+    let mut refusal = REFUSED;
+    let result = run(&mut refusal);
+    if !cfg!(windows) || std::env::var_os("BIOLAB_TEST_ECHO_NTFS").is_none() {
+        refusal = REFUSED;
+    }
+    ExitCode::from(result.unwrap_or(refusal))
 }
