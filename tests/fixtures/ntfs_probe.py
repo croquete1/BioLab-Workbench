@@ -1,0 +1,157 @@
+"""Prova opcional num volume NTFS de ensaio já preparado. Nunca montar ou preencher."""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager, ExitStack
+import ctypes
+from ctypes import wintypes as w
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import secrets
+import sys
+import tempfile
+
+from tests.fixtures.echo_limits import ObservationError, require
+from tests.fixtures.echo_storage import CAPACITY, SIZE
+
+MAX_VOLUME = 128 * 1024 * 1024
+DRIVE_FIXED = 3
+ERROR_DISK_FULL = 112
+WRITE_THROUGH = 0x80000000
+ROOT = "BioLab-F02"
+
+
+class Unavailable(ObservationError):
+    """O ambiente não fornece o volume pedido."""
+
+
+class _Information(ctypes.Structure):
+    # DISK_SPACE_INFORMATION, fileapi.h. Os primeiros três contadores
+    # referem-se ao volume mesmo que o utilizador tenha uma quota inferior.
+    _fields_ = [(name, ctypes.c_uint64) for name in (
+        "total", "free", "pool_unavailable", "caller_total", "caller_free",
+        "caller_pool_unavailable", "used", "reserved", "storage_reserve",
+        "committed", "pool",
+    )] + [("sectors", ctypes.c_uint32), ("bytes_per_sector", ctypes.c_uint32)]
+
+
+def _space(info: _Information) -> tuple[int, int, int]:
+    cluster = info.sectors * info.bytes_per_sector
+    total, free = info.total * cluster, info.free * cluster
+    if not (512 <= cluster <= SIZE and SIZE % cluster == 0
+            and CAPACITY < total <= MAX_VOLUME and 0 <= free <= min(total, CAPACITY + SIZE)
+            and info.free == info.caller_free and info.total == info.caller_total
+            and not (info.pool_unavailable or info.caller_pool_unavailable or info.pool)):
+        raise Unavailable("dedicated volume required")
+    return total, free, cluster
+
+
+def _drive(letter: str) -> Path:
+    if sys.platform != "win32" or len(letter) != 1 or not "A" <= letter <= "Z":
+        raise Unavailable("dedicated drive required")
+    root = Path(letter + ":\\")
+    ordinary = (Path.cwd(), Path.home(), Path(tempfile.gettempdir()),
+                Path(sys.executable), Path(os.environ["SystemRoot"]))
+    if any(item.drive.upper() == root.drive for item in ordinary):
+        raise Unavailable("ordinary drive refused")
+    return root
+
+
+def _query(volume: str) -> tuple[int, int, int]:
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    query = getattr(kernel, "GetDiskSpaceInformationW", None)
+    if query is None:
+        raise Unavailable("volume counters unavailable")
+    query.argtypes = [w.LPCWSTR, ctypes.POINTER(_Information)]
+    query.restype = ctypes.c_int32
+    info = _Information()
+    if ctypes.sizeof(info) != 96 or query(volume, ctypes.byref(info)) != 0:
+        raise Unavailable("volume counters unavailable")
+    return _space(info)
+
+
+def _overflow(kernel, handle: int, cluster: int) -> None:
+    from tests.fixtures import extent_windows as files
+
+    # Um byte pode caber no próprio registo NTFS. Exigir uma alocação
+    # não residente, num objeto distinto já aberto antes de ocupar o volume.
+    request = bytes(max(cluster, 4096))
+    written = w.DWORD()
+    ctypes.set_last_error(0)
+    accepted = kernel.WriteFile(handle, request, len(request), ctypes.byref(written), None)
+    error = ctypes.get_last_error()
+    require(not accepted and error == ERROR_DISK_FULL and written.value == 0)
+    files._verify(kernel, handle, 0)
+
+
+@dataclass(frozen=True)
+class Volume:
+    folder: Path
+    native: str
+    total: int
+    cluster: int
+    extra: int
+
+    def check(self, *, full: bool) -> None:
+        from tests.fixtures import extent_windows as files, volume_windows
+
+        with volume_windows.directory(self.folder) as site:
+            require(self.native == "\\\\?\\Volume{" + site.guid + "}\\")
+        total, free, cluster = _query(self.native)
+        require((total, cluster) == (self.total, self.cluster))
+        if not full:
+            if free < CAPACITY:
+                raise Unavailable("insufficient free storage")
+            return
+        require(free == 0)
+        _overflow(files._api(), self.extra, cluster)
+        require(_query(self.native) == (total, 0, cluster))
+
+
+@contextmanager
+def prepared(letter: str) -> Iterator[Volume]:
+    drive = _drive(letter)
+    from tests.fixtures import extent_windows as files, volume_windows
+
+    folder = drive / ROOT
+    kernel = files._api()
+    kernel.GetDriveTypeW.argtypes = [w.LPCWSTR]
+    kernel.GetVolumeNameForVolumeMountPointW.argtypes = [w.LPCWSTR, w.LPWSTR, w.DWORD]
+    mount = ctypes.create_unicode_buffer(64)
+    with ExitStack() as stack:
+        try:
+            if kernel.GetDriveTypeW(str(drive)) != DRIVE_FIXED:
+                raise Unavailable("local fixed drive required")
+            files._check(kernel.GetVolumeNameForVolumeMountPointW(str(drive), mount, len(mount)))
+            root = stack.enter_context(volume_windows.directory(drive))
+            site = stack.enter_context(volume_windows.directory(folder))
+            require(root.guid == site.guid and root.serial == site.serial and root.index != site.index)
+            native = "\\\\?\\Volume{" + site.guid + "}\\"
+            require(mount.value.casefold() == native.casefold() and not os.listdir(folder))
+            # Recusar também um alias do projeto ou da pasta de temporários.
+            for path in (Path.cwd(), Path(tempfile.gettempdir()).resolve()):
+                with volume_windows.directory(path) as other:
+                    require(other.guid != site.guid)
+            total, free, cluster = _query(native)
+            require(free >= CAPACITY)
+        except (OSError, ObservationError) as error:
+            raise Unavailable("dedicated volume unavailable") from error
+
+        # Não preencher espaço livre nem mudar permissões, formato ou quota.
+        path = folder / ("proof-" + secrets.token_hex(16))
+        flags = files.DELETE_ON_CLOSE | files.OPEN_REPARSE_POINT | files.FILE_ATTRIBUTE_NORMAL | WRITE_THROUGH
+        handle = kernel.CreateFileW(str(path), files.GENERIC_READ_WRITE, 0, None, files.CREATE_NEW, flags, None)
+        if not handle or handle == w.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            require(not os.get_handle_inheritable(handle))
+            files._verify(kernel, handle, 0)
+            volume = Volume(folder, native, total, cluster, handle)
+            volume.check(full=False)
+            yield volume
+            volume.check(full=False)
+        finally:
+            files._check(kernel.CloseHandle(handle))
+            files._closed(path)
+        require(not os.listdir(folder))

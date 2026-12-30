@@ -37,17 +37,25 @@ class DependencyLockTests(unittest.TestCase):
         self.assertCountEqual(lock['package'], PACKAGES)
 
     def assert_manifest_contract(self, manifest):
+        self.assertEqual(set(manifest), {'package', 'dependencies', 'target'})
         package = manifest['package']
+        self.assertEqual(package['rust-version'], '1.89')
+        self.assertEqual(package['edition'], '2021')
+        self.assertIs(package['publish'], False)
+        self.assertNotIn('build', package)
         self.assertEqual(package['name'], 'biolab-core')
         self.assertEqual(package['version'], '0.1.0')
         self.assertEqual(manifest.get('target'), TARGET)
-        for key in ('dependencies', 'dev-dependencies', 'build-dependencies',
-                    'workspace', 'patch', 'replace'):
-            self.assertEqual(manifest.get(key, {}), {}, key)
+        self.assertEqual(manifest['dependencies'], {})
 
     def test_reviewed_lock_and_manifest(self):
         self.assert_lock_contract(self.lock)
         self.assert_manifest_contract(self.manifest)
+        with (ROOT / 'rust-toolchain.toml').open('rb') as stream:
+            self.assertEqual(tomllib.load(stream), {
+                'toolchain': {'channel': '1.100.1', 'profile': 'minimal',
+                              'components': ['rustfmt', 'clippy']},
+            })
 
     def test_lock_rejects_graph_source_checksum_and_extra_packages(self):
         for field, value in (
@@ -67,7 +75,15 @@ class DependencyLockTests(unittest.TestCase):
             self.assert_lock_contract(changed)
 
     def test_manifest_rejects_unreviewed_dependency_scopes(self):
-        for key in ('dependencies', 'dev-dependencies', 'build-dependencies', 'patch'):
+        for key, value in (('rust-version', '1.90'), ('edition', '2024'),
+                           ('publish', True), ('build', 'other.rs')):
+            with self.subTest(key=key):
+                changed = copy.deepcopy(self.manifest)
+                changed['package'][key] = value
+                with self.assertRaises(AssertionError):
+                    self.assert_manifest_contract(changed)
+        for key in ('dependencies', 'dev-dependencies', 'build-dependencies', 'patch',
+                    'workspace', 'replace', 'features', 'cargo-features'):
             with self.subTest(key=key):
                 changed = copy.deepcopy(self.manifest)
                 changed[key] = {'unexpected': '1'}

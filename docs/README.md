@@ -24,6 +24,9 @@
 | [ADR-001.md](ADR-001.md) | Decisão de arquitetura: núcleo mínimo próprio |
 | [CORE.md](CORE.md) | Núcleo Rust, referências e manifestos |
 | [ADAPTERS.md](ADAPTERS.md) | Descritores, mensagens e requisitos dos adaptadores |
+| [F02.md](F02.md) | Exemplos de contrato, inventário e recuperação |
+| [QUEUE-RECOVERY.md](QUEUE-RECOVERY.md) | Decisões do operador, capturas e diagnóstico de áreas |
+| [F02-HISTORICO.md](F02-HISTORICO.md) | Provas locais anteriores à sincronização das frentes #9 e #11 |
 | [QUEUE.md](QUEUE.md) | Fila de tarefas e diretório de trabalho |
 | [ENGINEERING.md](ENGINEERING.md) | Práticas de engenharia e aprendizagem |
 | [BENCHMARKS.md](BENCHMARKS.md) | Medir o desempenho do software com dados sintéticos |

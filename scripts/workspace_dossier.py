@@ -4,7 +4,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from . import (a2_verify, adapter_resources, hardware_summary, report_audit_contract,
+from . import (a2_process_limits, a2_verify, adapter_resources, hardware_summary, report_audit_contract,
                report_audit_view)
 from . import report_style
 from .cli_exit import exit_cli, report_error
@@ -49,6 +49,10 @@ def metadata(model):
     projection = ('<pre>' + escape(hardware_summary.render_summary(inventory)) + '</pre>'
                   if inventory is not None else
                   '<p>Inventário estruturado não fornecido; texto livre A2 omitido.</p>')
+    limits = model.get('process_limits')
+    if limits is not None:
+        projection += ('<h3>Limites declarados do processo</h3><pre>'
+                       + escape(a2_process_limits.render(limits)) + '</pre>')
     resources = model.get('resource_comparison')
     resource_text = ('<h3>Comparação quantitativa de recursos</h3><pre>' +
                      escape(adapter_resources.render_text(resources)) + '</pre>'

@@ -14,6 +14,15 @@ EMPTY = b'{"schema_version":1,"records":[]}'
 
 
 class WorkspaceOutputTests(unittest.TestCase):
+    def test_unknown_destination_never_prepares_a_publication(self):
+        with patch.object(Path, 'lstat', side_effect=PermissionError), \
+                patch.object(workspace_output.tempfile, 'NamedTemporaryFile') as create, \
+                patch.object(workspace_output.os, 'link') as link:
+            with self.assertRaises(PermissionError):
+                workspace_output.publish_new(EMPTY, Path('unknown'))
+            create.assert_not_called()
+            link.assert_not_called()
+
     def test_existing_destination_and_racing_producer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

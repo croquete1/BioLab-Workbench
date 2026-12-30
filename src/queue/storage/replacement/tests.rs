@@ -1,0 +1,160 @@
+use super::{replace_available, QueueError, MAX_SAVE_CANDIDATES};
+use crate::workspace::{create_exclusive, TaskWorkspace};
+use std::collections::HashSet;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+fn name(path: &Path, index: u32) -> PathBuf {
+    let mut other = path.as_os_str().to_owned();
+    other.push(format!(".tmp-{}-{index}", std::process::id()));
+    other.into()
+}
+
+#[test]
+fn a_failed_strict_creation_cannot_be_reinterpreted_as_an_empty_legacy_queue() {
+    use crate::queue::{scratch::ScratchQueue, LockGuard, Queue};
+
+    for mode in ["scratch", "tracked", "simple"] {
+        let home = TaskWorkspace::create(&std::env::temp_dir(), "creation").unwrap();
+        let path = home.path().join("queue");
+        let root = home.path().join("slots");
+        let checkpoint = path.with_extension("checkpoint.lock");
+        fs::create_dir(&root).unwrap();
+        let blocked = if mode == "scratch" {
+            &checkpoint
+        } else {
+            &path
+        };
+        for index in 0..MAX_SAVE_CANDIDATES {
+            fs::write(name(blocked, index), b"keep").unwrap();
+        }
+        let count = fs::read_dir(home.path()).unwrap().count();
+        let refused = match mode {
+            "scratch" => ScratchQueue::create(&path, &root).is_err(),
+            "tracked" => Queue::create_tracked(&path, &root).is_err(),
+            "simple" => Queue::create_simple(&path).is_err(),
+            _ => unreachable!(),
+        };
+        assert!(refused);
+        assert!(!path.exists() && !checkpoint.exists());
+        let marker = LockGuard::path(&path);
+        let before = fs::read(&marker).unwrap();
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), count + 1);
+        assert!(
+            Queue::open(&path).is_err(),
+            "{mode}: o marcador não é uma fila vazia"
+        );
+        assert!(Queue::review_reopening(&path).is_err());
+        assert!(Queue::create_simple(&path).is_err());
+        assert!(Queue::open_tracked(&path).is_err());
+        assert!(ScratchQueue::open(&path, &root).is_err());
+        assert_eq!(fs::read(&marker).unwrap(), before);
+        for index in 0..MAX_SAVE_CANDIDATES {
+            assert_eq!(fs::read(name(blocked, index)).unwrap(), b"keep");
+        }
+    }
+}
+
+#[test]
+fn recycled_objects_are_held_empty_until_a_distinct_publication_is_ready() {
+    let home = TaskWorkspace::create(&std::env::temp_dir(), "recycled").unwrap();
+    let path = home.path().join("queue");
+    fs::write(&path, "original").unwrap();
+    let occupied = name(&path, 1);
+    fs::write(&occupied, "unrelated").unwrap();
+    let before = fs::read_dir(home.path()).unwrap().count();
+    let mut ids = HashSet::new();
+    let mut prepared = None;
+    let (published, _handle) = replace_available(
+        &path,
+        "replacement",
+        create_exclusive,
+        |id| {
+            assert!(ids.insert(id));
+            let index = [0, 2, 3][ids.len() - 1];
+            assert_eq!(fs::metadata(name(&path, index)).unwrap().len(), 0);
+            assert_eq!(fs::read(&path).unwrap(), b"original");
+            ids.len() == 3
+        },
+        |id| {
+            prepared = Some(id);
+            assert_eq!(fs::read(name(&path, 3)).unwrap(), b"replacement");
+            assert_eq!(fs::read(&path).unwrap(), b"original");
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(prepared, Some(published));
+    assert_eq!(ids.len(), 3);
+    assert_eq!(fs::read(&path).unwrap(), b"replacement");
+    assert_eq!(fs::read(occupied).unwrap(), b"unrelated");
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), before);
+}
+
+#[test]
+fn occupied_names_and_recycled_ids_share_the_original_budget_without_replay() {
+    let home = TaskWorkspace::create(&std::env::temp_dir(), "bounded").unwrap();
+    let path = home.path().join("queue");
+    let occupied = name(&path, MAX_SAVE_CANDIDATES - 1);
+    fs::write(&path, "original").unwrap();
+    fs::create_dir(&occupied).unwrap();
+    let before = fs::read_dir(home.path()).unwrap().count();
+    let mut ids = HashSet::new();
+    let result = replace_available(
+        &path,
+        "unpublished",
+        create_exclusive,
+        |id| {
+            assert!(ids.insert(id));
+            false
+        },
+        |_| panic!("não há identidade livre"),
+    );
+    assert!(matches!(result, Err(QueueError::BindingMismatch)));
+    assert_eq!(ids.len(), (MAX_SAVE_CANDIDATES - 1) as usize);
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), before);
+    let mut calls = 0;
+    let failed = replace_available(
+        &path,
+        "unpublished",
+        create_exclusive,
+        |_| {
+            calls += 1;
+            calls > 1
+        },
+        |_| Err(QueueError::BindingMismatch),
+    );
+    assert!(matches!(failed, Err(QueueError::BindingMismatch)));
+    assert_eq!(calls, 2);
+    assert!(occupied.is_dir());
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), before);
+}
+
+#[test]
+fn a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection() {
+    fn changed(path: &Path) -> io::Result<fs::File> {
+        let mut file = create_exclusive(path)?;
+        file.write_all(b"foreign")?;
+        Ok(file)
+    }
+    let home = TaskWorkspace::create(&std::env::temp_dir(), "uncertain").unwrap();
+    let path = home.path().join("queue");
+    fs::write(&path, "original").unwrap();
+    let mut calls = 0;
+    let result = replace_available(
+        &path,
+        "unpublished",
+        changed,
+        |_| {
+            calls += 1;
+            false
+        },
+        |_| panic!("temporário alterado"),
+    );
+    assert!(result.is_err());
+    assert_eq!(calls, 1);
+    assert_eq!(fs::read(name(&path, 0)).unwrap(), b"foreign");
+    assert_eq!(fs::read(path).unwrap(), b"original");
+}

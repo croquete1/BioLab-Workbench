@@ -10,8 +10,8 @@ import unittest
 from scripts import (a2_compare, a2_verify, adapter_resources, metadata_html,
                      metadata_package, metadata_report, package_verify, workspace_dossier)
 from scripts.package_format import build_stored_package
-from test_a2_verify import inputs, encode
-from test_workspace_dossier import notebook
+from tests.test_a2_verify import inputs, encode
+from tests.test_workspace_dossier import notebook
 
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTER = ROOT / 'tests' / 'fixtures' / 'adapter-describe-v1.json'

@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from scripts import check_ci_merge as merge
 from scripts import check_ci_protection as ci
-from test_ci_protection import execution, jobs, ruleset, steps_for
+from tests.test_ci_protection import execution, jobs, ruleset, steps_for
 
 BASE, HEAD, MERGED = 'b' * 40, 'a' * 40, 'c' * 40
 VERSIONS = ('1.100.1', '1.90.0', '1.89.0')

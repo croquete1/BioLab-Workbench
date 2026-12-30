@@ -1,5 +1,4 @@
 """Inventário gráfico de leitura; a identificação não comprova capacidade de cálculo."""
-import ctypes
 import json
 from pathlib import Path
 import re
@@ -84,8 +83,13 @@ def parse_windows_displays(payload):
         # A ausência de metadados consultados não equivale a uma observação completa.
         if name is None or driver is None or pnp is None:
             incomplete = True
-        ids = re.match(r'^PCI\\VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})(?:&|\\|$)',
-                       pnp, flags=re.IGNORECASE) if isinstance(pnp, str) else None
+        # Validar todo o identificador antes de publicar o par VEN/DEV.
+        # A instância é opaca e pode conter '&' sem introduzir outro atributo.
+        ids = re.fullmatch(
+            r'PCI\\VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})'
+            r'(?:&(?!(?:VEN|DEV)_)[^&\\]+)*(?:\\[^\\]+)?',
+            pnp, flags=re.IGNORECASE,
+        ) if pnp is not None else None
         # Dispositivos não PCI são legítimos; um identificador PCI malformado não é.
         if isinstance(pnp, str) and pnp.upper().startswith('PCI\\') and ids is None:
             incomplete = True
@@ -98,6 +102,8 @@ def parse_windows_displays(payload):
 
 
 def windows_system_directory():
+    import ctypes
+
     # Usa o diretório do sistema para não executar um binário encontrado no PATH ou no diretório de trabalho.
     buffer = ctypes.create_unicode_buffer(32768)
     query = ctypes.WinDLL('kernel32', use_last_error=True).GetSystemDirectoryW

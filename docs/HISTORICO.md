@@ -2,6 +2,8 @@
 
 Registo das entregas, decisões e provas até 2026-12-27, antes mantido em `STATUS.md`. Cada entrada descreve o momento em que foi escrita: as contagens, os bloqueios e os «próximos passos» podem já não ser válidos. O estado atual está em [STATUS.md](STATUS.md) e os critérios em [ROADMAP.md](ROADMAP.md).
 
+O [histórico da F02](F02-HISTORICO.md) reúne as provas das frentes #9 e #11 anteriores à sincronização.
+
 ## F01.1 — revisão de requisitos dos onze candidatos
 
 F01.1 encerrada. A checklist passa a 4/47 critérios e 1/14 fases. O [inventário](UPSTREAMS.md) fixa as revisões e licenças de código dos onze candidatos. A [revisão dos 17 manifestos](f01/REVIEW.md) regista requisitos, dependências e riscos, incluindo os intervalos incompatíveis de NumPy de ToolUniverse e TDC. A verificação dos onze documentos de licença e dos manifestos usou apenas leitura em memória, sem importar recursos.

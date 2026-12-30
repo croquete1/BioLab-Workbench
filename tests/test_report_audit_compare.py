@@ -133,7 +133,7 @@ class AuditCompareTests(unittest.TestCase):
             compare.reconcile(forged, old, new)
 
     def test_html_accessibility_and_provenance(self):
-        from test_report_audit_view import Page
+        from tests.test_report_audit_view import Page
         items = [(kind, audit.STATES[i % 3]) for i, kind in enumerate(audit.KINDS)]
         items.extend([items[0]] * (audit.MAX_ITEMS - len(items)))
         data = compare.compare(report(items), report([('benchmark', 'invalid')]))

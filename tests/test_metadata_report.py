@@ -40,6 +40,37 @@ class MetadataReportTests(unittest.TestCase):
         for key in ('content_verified', 'review_verified', 'compute_capabilities_verified'):
             self.assertIs(report[key], False)
 
+    def test_builder_keeps_inputs_and_redundant_queue_sections_independent(self):
+        from scripts import a2_verify
+        from tests.test_a2_compare import snapshot
+        from tests.test_catalog_process_limits import saved_graphics
+
+        data = fixture()
+        adapter = json.loads((FIXTURES / 'adapter-describe-v1.json').read_bytes())
+        options = dict(adapter=adapter, structured_inventory=True, resource_comparison=True,
+                       queue=snapshot([('interrupted', 1)]),
+                       previous_queue=snapshot([('running', 1)]), **saved_graphics())
+        original = copy.deepcopy((data, options))
+        first = metadata_report.build_report(data, **options)
+        second = metadata_report.build_report(data, **options)
+        reference = copy.deepcopy(second)
+        a2_verify.validate_model(second)
+        first['references']['references'][0]['sha256'] = 'f' * 64
+        first['comparison']['entries'][0]['state'] = 'removed'
+        first['adapter']['requirements']['memory_mib'] += 1
+        first['nvidia_summary']['vram_distribution'][0]['records'] = 42
+        first['nvidia_free_vram']['distribution'][0]['records'] = 42
+        first['queue_summary']['counts']['interrupted'] = 0
+        self.assertEqual((data, options), original)
+        self.assertEqual(second, reference)
+        self.assertEqual(first['queue_comparison']['current'], reference['queue_summary'])
+        data['references']['references'][0]['sha256'] = 'c' * 64
+        adapter['requirements']['memory_mib'] += 3
+        options['nvidia']['vram_distribution'][0]['records'] = 3
+        options['free_vram']['distribution'][0]['records'] = 3
+        self.assertEqual(second, reference)
+        a2_verify.validate_model(second)
+
     def test_exchange_summary_all_formats_limits_and_transport(self):
         from io import BytesIO
         from zipfile import ZipFile

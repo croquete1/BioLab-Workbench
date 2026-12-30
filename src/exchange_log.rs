@@ -4,10 +4,12 @@
 //! parsers v1 existentes; não abre processos, ficheiros, canais ou rede.
 
 use crate::adapter::{
-    parse_canonical_integer, parse_descriptor, DescriptorError, MAX_DESCRIPTOR_BYTES,
+    parse_canonical_integer, parse_descriptor, AdapterDescriptor, DescriptorError,
+    MAX_DESCRIPTOR_BYTES,
 };
 use crate::exchange::{
-    parse_request_view, parse_response_view, ExchangeError, Status, MAX_FRAME_BYTES,
+    parse_request_view, parse_response_view, ExchangeError, RequestView, ResponseView, Status,
+    MAX_FRAME_BYTES,
 };
 use crate::SCHEMA_VERSION;
 use std::collections::BTreeSet;
@@ -30,6 +32,53 @@ pub struct LogSummary {
     pub rejected: usize,
     pub request_payload_bytes: usize,
     pub response_payload_bytes: usize,
+}
+
+/// Só os campos necessários para conferir uma resposta, sem conteúdo opaco.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PairSummary {
+    pub request_id: u64,
+    pub operation: &'static str,
+    pub status: Status,
+    pub request_payload_bytes: usize,
+    pub response_payload_bytes: usize,
+}
+
+/// O descritor provém do próprio lote. Um nome e versão iguais não garantem
+/// que os requisitos ou o artefacto sejam os mesmos de outro documento.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogDescription {
+    pub descriptor: AdapterDescriptor,
+    pub summary: LogSummary,
+    pub pairs: Vec<PairSummary>,
+}
+
+impl LogSummary {
+    fn empty(pairs: usize) -> Self {
+        Self {
+            pairs,
+            ok: 0,
+            rejected: 0,
+            request_payload_bytes: 0,
+            response_payload_bytes: 0,
+        }
+    }
+
+    fn record(&mut self, request: RequestView<'_>, response: ResponseView<'_>) -> PairSummary {
+        match response.status {
+            Status::Ok => self.ok += 1,
+            Status::Rejected => self.rejected += 1,
+        }
+        self.request_payload_bytes += request.payload.len();
+        self.response_payload_bytes += response.payload.len();
+        PairSummary {
+            request_id: request.request_id,
+            operation: request.operation,
+            status: response.status,
+            request_payload_bytes: request.payload.len(),
+            response_payload_bytes: response.payload.len(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,13 +166,7 @@ pub fn check_log(version: &str, bytes: &[u8]) -> Result<LogSummary, LogError> {
     let descriptor = parse_descriptor(version, take(&mut input, descriptor_bytes, "descriptor")?)
         .map_err(LogError::Descriptor)?;
     let mut ids = BTreeSet::new();
-    let mut summary = LogSummary {
-        pairs,
-        ok: 0,
-        rejected: 0,
-        request_payload_bytes: 0,
-        response_payload_bytes: 0,
-    };
+    let mut summary = LogSummary::empty(pairs);
     for pair in 1..=pairs {
         let request_bytes = length(&mut input, "request_bytes", MAX_FRAME_BYTES)?;
         let response_bytes = length(&mut input, "response_bytes", MAX_FRAME_BYTES)?;
@@ -142,12 +185,7 @@ pub fn check_log(version: &str, bytes: &[u8]) -> Result<LogSummary, LogError> {
             take(&mut input, response_bytes, "response")?,
         )
         .map_err(|error| LogError::Response { pair, error })?;
-        match response.status {
-            Status::Ok => summary.ok += 1,
-            Status::Rejected => summary.rejected += 1,
-        }
-        summary.request_payload_bytes += request.payload.len();
-        summary.response_payload_bytes += response.payload.len();
+        summary.record(request, response);
     }
     if !input.is_empty() {
         return Err(LogError::TrailingBytes);
@@ -264,7 +302,8 @@ impl<R: Read> LogReader<R> {
 fn check_stream<R: Read>(
     version: &str,
     input: &mut LogReader<R>,
-) -> Result<LogSummary, LogReadError> {
+    mut record: impl FnMut(PairSummary, &[u8]),
+) -> Result<(AdapterDescriptor, LogSummary), LogReadError> {
     let mut magic = [0; MAGIC.len()];
     if !input.fill(&mut magic)? || magic.as_slice() != MAGIC {
         return Err(LogError::InvalidHeader.into());
@@ -281,13 +320,7 @@ fn check_stream<R: Read>(
     let mut request_buffer = vec![0; MAX_FRAME_BYTES];
     let mut response_buffer = vec![0; MAX_FRAME_BYTES];
     let mut ids = BTreeSet::new();
-    let mut summary = LogSummary {
-        pairs,
-        ok: 0,
-        rejected: 0,
-        request_payload_bytes: 0,
-        response_payload_bytes: 0,
-    };
+    let mut summary = LogSummary::empty(pairs);
     for pair in 1..=pairs {
         let request_bytes = input.length("request_bytes", MAX_FRAME_BYTES)?;
         let response_bytes = input.length("response_bytes", MAX_FRAME_BYTES)?;
@@ -302,14 +335,9 @@ fn check_stream<R: Read>(
         input.block(response_frame, "response")?;
         let response = parse_response_view(version, &request, response_frame)
             .map_err(|error| LogError::Response { pair, error })?;
-        match response.status {
-            Status::Ok => summary.ok += 1,
-            Status::Rejected => summary.rejected += 1,
-        }
-        summary.request_payload_bytes += request.payload.len();
-        summary.response_payload_bytes += response.payload.len();
+        record(summary.record(request, response), request.payload);
     }
-    Ok(summary)
+    Ok((descriptor, summary))
 }
 
 /// Validar um lote sem conservar todos os bytes. Não abre canais nem processos.
@@ -319,11 +347,36 @@ fn check_stream<R: Read>(
 /// Por isso, mesmo após um erro de contrato, consumir até à primeira EOF ou
 /// MAX_LOG_BYTES + 1. O chamador continua responsável pelo prazo do stream.
 pub fn check_log_reader(version: &str, reader: &mut impl Read) -> Result<LogSummary, LogReadError> {
+    read_log(version, reader, |_, _| {}).map(|(_, summary)| summary)
+}
+
+/// Descrever o lote numa passagem. Nenhuma linha é entregue antes de validar
+/// o último par, a ausência de bytes adicionais e os limites globais.
+pub fn describe_log_reader(
+    version: &str,
+    reader: &mut impl Read,
+) -> Result<LogDescription, LogReadError> {
+    let mut pairs = Vec::new();
+    let (descriptor, summary) = read_log(version, reader, |pair, _| pairs.push(pair))?;
+    Ok(LogDescription {
+        descriptor,
+        summary,
+        pairs,
+    })
+}
+
+// O observador interno pode comparar o pedido original sem conservar um
+// segundo lote. O callback não deve publicar efeitos antes do EOF confirmado.
+pub(crate) fn read_log(
+    version: &str,
+    reader: &mut impl Read,
+    record: impl FnMut(PairSummary, &[u8]),
+) -> Result<(AdapterDescriptor, LogSummary), LogReadError> {
     if version != SCHEMA_VERSION {
         return Err(LogError::UnsupportedVersion.into());
     }
     let mut input = LogReader::new(reader);
-    let result = check_stream(version, &mut input);
+    let result = check_stream(version, &mut input, record);
     if matches!(result, Err(LogReadError::Read(_))) {
         return result;
     }

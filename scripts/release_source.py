@@ -72,8 +72,9 @@ REVIEWED_LOCK_PACKAGES = [
      'dependencies': ['windows-link']},
 ]
 MANIFEST_TARGETS = {"cfg(windows)": {'dependencies': {'winapi-util': '=0.1.11'}}}
-MANIFEST_FORBIDDEN = ('dev-dependencies', 'build-dependencies', 'patch', 'replace',
-                      'workspace')
+MANIFEST_SECTIONS = frozenset({'package', 'dependencies', 'target'})
+PACKAGE_FIELDS = frozenset({'name', 'version', 'edition', 'rust-version', 'publish',
+                            'license', 'description'})
 
 
 class InvalidRevision(ValueError):
@@ -246,23 +247,32 @@ def read_blobs(object_ids, root=ROOT):
 
 
 def package_version(files):
+    # Cargo também deteta o script por convenção, sem entrada no manifesto.
+    if any(path.casefold() == 'build.rs' for path in files):
+        raise ValueError('script de compilação implícito não revisto')
     manifest = tomllib.loads(files['Cargo.toml'].decode('utf-8'))
+    validate_manifest_dependencies(manifest)
     package = manifest['package']
     version = package['version']
     if type(version) is not str or not re.fullmatch(VERSION_PATTERN, version):
         raise ValueError('versão do pacote inválida')
     if package.get('name') != 'biolab-core' or package.get('license') != 'Apache-2.0':
         raise ValueError('identidade ou licença do pacote diferente da revista')
-    validate_manifest_dependencies(manifest)
     return package['name'], version, package['license']
 
 
 def validate_manifest_dependencies(manifest):
     """Só a declaração revista: sem dependências comuns e winapi-util só em Windows."""
-    if manifest.get('dependencies', {}) != {}:
+    if manifest.keys() != MANIFEST_SECTIONS or not isinstance(manifest.get('package'), dict):
+        raise ValueError('secções diferentes das revistas no Cargo.toml')
+    package = manifest['package']
+    if not {'name', 'license', 'version'} <= package.keys() <= PACKAGE_FIELDS:
+        raise ValueError('campo de pacote não revisto no Cargo.toml')
+    if any(key in package and package[key] != value for key, value in
+           (('edition', '2021'), ('rust-version', '1.89'))) or package.get('publish', False) is not False:
+        raise ValueError('opções de compilação ou publicação não revistas no Cargo.toml')
+    if manifest['dependencies'] != {}:
         raise ValueError('dependências comuns não suportadas no Cargo.toml')
-    if any(key in manifest for key in MANIFEST_FORBIDDEN):
-        raise ValueError('secção de dependências não suportada no Cargo.toml')
     if manifest.get('target') != MANIFEST_TARGETS:
         raise ValueError('dependências por alvo diferentes das revistas no Cargo.toml')
 

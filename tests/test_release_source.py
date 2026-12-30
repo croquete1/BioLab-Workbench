@@ -12,6 +12,8 @@ from zipfile import ZIP_STORED, ZipFile
 import zlib
 
 from scripts import release_source, release_verify
+from tests.fixtures.local_git import FOREGROUND_GIT, fixture_environment
+from tests.probe_environment import probe_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = (ROOT / 'Cargo.lock').read_text(encoding='utf-8')
@@ -75,18 +77,14 @@ FIXTURE_SUMS = (
 
 
 def fixture_git(repo, *args, input_bytes=None):
-    environment = {key: value for key, value in os.environ.items()
-                   if not key.startswith('GIT_')}
+    environment = fixture_environment()
     environment.update({
-        # Sem configuração global ou de sistema: autocrlf, hooks e formato dos
-        # objetos não podem mudar o commit entre máquinas.
-        'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
         'GIT_AUTHOR_NAME': 'BioLab Fixture', 'GIT_AUTHOR_EMAIL': 'fixture@example.invalid',
         'GIT_COMMITTER_NAME': 'BioLab Fixture', 'GIT_COMMITTER_EMAIL': 'fixture@example.invalid',
         'GIT_AUTHOR_DATE': '2026-01-01T00:00:00+0000',
         'GIT_COMMITTER_DATE': '2026-01-01T00:00:00+0000',
     })
-    return subprocess.run(['git', '-c', 'core.autocrlf=false', '-c', 'core.filemode=false',
+    return subprocess.run([*FOREGROUND_GIT, '-c', 'core.autocrlf=false', '-c', 'core.filemode=false',
                            '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false',
                            *args], cwd=repo, env=environment, input=input_bytes,
                           capture_output=True, check=True, timeout=60).stdout
@@ -236,9 +234,8 @@ class FixtureRepositoryTests(unittest.TestCase):
                     '--filter=blob:none', self.repo.as_uri(), str(control))
         fixture_git(control, 'config', 'protocol.file.allow', 'always')
         before = len(self.missing_objects(control))
-        subprocess.run(['git', 'ls-tree', '-r', '-l', 'HEAD'], cwd=control, capture_output=True,
-                       env={key: value for key, value in os.environ.items()
-                            if not key.upper().startswith('GIT_')}, timeout=60, check=False)
+        subprocess.run([*FOREGROUND_GIT, 'ls-tree', '-r', '-l', 'HEAD'], cwd=control,
+                       capture_output=True, env=fixture_environment(), timeout=60, check=False)
         fetched = len(self.missing_objects(control)) < before
         # Registo no log do CI: indica se o cenário de descarga é reproduzível neste Git.
         print(f'LAZY_FETCH_CONTROL sys={sys.platform} fetched={fetched}', flush=True)
@@ -651,14 +648,10 @@ class ReleaseSourceTests(unittest.TestCase):
     def test_archive_matches_commit_blobs_not_working_tree(self):
         name, archive = self.archive()
         prefix = name.removesuffix('-fonte.zip')
-        from unittest.mock import patch
-
         # A consulta ao repositório deve usar o mesmo ambiente Git isolado que
         # o empacotador, mesmo quando o processo herda caminhos Git inválidos.
-        with patch.dict(os.environ, {
-            'GIT_DIR': str(ROOT / '.git' / 'inexistente'),
-            'GIT_WORK_TREE': str(ROOT.parent),
-        }, clear=False):
+        with probe_environment(GIT_DIR=str(ROOT / '.git' / 'inexistente'),
+                               GIT_WORK_TREE=str(ROOT.parent)):
             tracked = release_source.git(
                 ROOT, 'ls-tree', '-r', '--name-only', '-z', 'HEAD',
             )
@@ -762,6 +755,13 @@ class ReleaseSourceTests(unittest.TestCase):
             'build-dependencies': manifest + '\n[build-dependencies]\nx = "1"\n',
             'patch': manifest + '\n[patch.crates-io]\nwinapi-util = { path = "x" }\n',
             'workspace': manifest + '\n[workspace]\n',
+            'features': manifest + '\n[features]\ndefault = []\n',
+            'publicação': manifest.replace('publish = false', 'publish = true'),
+            'edição': manifest.replace('edition = "2021"', 'edition = "2024"'),
+            'mínimo': manifest.replace('rust-version = "1.89"', 'rust-version = "1.90"'),
+            'build explícito': manifest.replace('[package]', '[package]\nbuild = "custom.rs"'),
+            'workspace por caminho': manifest.replace('[package]', '[package]\nworkspace = ".."'),
+            'secção adicional': manifest + '\n[lib]\nproc-macro = true\n',
         }
         for name, text in cases.items():
             with self.subTest(case=name), self.assertRaises(ValueError):
@@ -769,6 +769,9 @@ class ReleaseSourceTests(unittest.TestCase):
         # Metadados do pacote próprio: identidade/licença e versão canónica
         # com limites idênticos aos nomes aceites pelo verificador.
         original = FIXTURE_FILES['Cargo.toml']
+        for path in ('build.rs', 'BUILD.RS', 'Build.rs'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                release_source.package_version({'Cargo.toml': original, path: b''})
         for field in (b'name = "other-core"', b'license = "Other"',
                       b'version = "01.1.0"', b'version = "0.1.12345678901"',
                       b'version = 1'):

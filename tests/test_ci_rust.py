@@ -1,6 +1,7 @@
 """Provas da validação de relatórios Cargo, sem exigir Rust nos jobs Python."""
 from io import BytesIO, RawIOBase, StringIO, TextIOWrapper
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,9 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from scripts import run_ci_rust as ci
+
+QUEUE_PASSED = ci.MIN_PASSED['tests/queue.rs']
+QUEUE_HEADER = f"running {QUEUE_PASSED + len(ci.IGNORED['tests/queue.rs'])} tests"
 
 
 def fixture(platform='linux', *, grow=False):
@@ -33,20 +37,68 @@ def fixture(platform='linux', *, grow=False):
 
 
 class RustCITests(unittest.TestCase):
+    def test_cli_checks_linux_identity_before_cargo(self):
+        # A bateria de confinamento exige IDs Linux não privilegiados e estáveis.
+        cases = (
+            ((0, 0, 0), (1000, 1000, 1000), False),
+            ((1000, 1000, 1000), (0, 0, 0), False),
+            ((1000, 1000, 0), (1000, 1000, 1000), False),
+            ((1000, 1000, 1000), (1000, 1000, 1001), False),
+            ((1000, 1000, 1000), (1000, 1000, 1000), True),
+        )
+        for uid, gid, allowed in cases:
+            with (self.subTest(uid=uid, gid=gid),
+                  patch.object(ci.sys, 'platform', 'linux'),
+                  patch.object(os, 'getresuid', return_value=uid, create=True),
+                  patch.object(os, 'getresgid', return_value=gid, create=True),
+                  patch.object(ci.sys, 'stdout', StringIO()) as output,
+                  patch.object(ci, 'run_cargo', return_value=0) as cargo):
+                self.assertEqual(ci.main(['--toolchain', '1.100.1']), int(not allowed))
+                if allowed:
+                    cargo.assert_called_once_with('1.100.1')
+                    self.assertEqual(output.getvalue(), '')
+                else:
+                    cargo.assert_not_called()
+                    self.assertIn('utilizador Linux sem privilégios', output.getvalue())
+                    self.assertNotIn('alvos=', output.getvalue())
+
+        with (patch.object(ci.sys, 'platform', 'linux'),
+              patch.object(os, 'getresuid', side_effect=OSError('identity unavailable'), create=True),
+              patch.object(ci.sys, 'stdout', StringIO()) as output,
+              patch.object(ci, 'run_cargo') as cargo):
+            self.assertEqual(ci.main([]), 1)
+            cargo.assert_not_called()
+            self.assertIn('Cargo não iniciado', output.getvalue())
+
+        with (patch.object(ci.sys, 'platform', 'win32'),
+              patch.object(ci, 'run_cargo', return_value=0) as cargo):
+            self.assertEqual(ci.main([]), 0)
+            cargo.assert_called_once_with(None)
+
     def test_baselines_and_growth(self):
         for platform in ('linux', 'win32'):
             for grow in (False, True):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
-                self.assertEqual(len(totals), 14)
+                self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], 77 + int(grow))
-                self.assertEqual(totals['tests/queue.rs'][0], 40 if platform == 'linux' else 38)
+                self.assertEqual(totals['src/lib.rs'][0], (163 if platform == 'linux' else 165) + int(grow))
+                self.assertEqual(totals['src/main.rs'], (33, 0))
+                self.assertEqual(totals['tests/queue.rs'][0], 63 if platform == 'linux' else 61)
+                self.assertEqual(totals['tests/exchange_process.rs'][0], 133)
+                self.assertEqual(totals['tests/queue_cli.rs'], (84, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (145 if platform == 'linux' else 144, 0))
+                self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
         data = fixture(grow=True)
-        name = sorted(ci.required_successes('linux')['src/main.rs'])[0]
-        reduced = data.replace(f'test {name} ... ok\n', '').replace(
-            'running 14 tests', 'running 13 tests').replace('14 passed;', '13 passed;')
+        names = sorted(ci.required_successes('linux')['src/main.rs'])
+        floor = len(names)
+        start = data.index('Running unittests src/main.rs')
+        end = data.index('Running ', start + 1)
+        block = data[start:end].replace(f'test {names[0]} ... ok\n', '').replace(
+            f'running {floor} tests', f'running {floor - 1} tests', 1).replace(
+            f'{floor} passed;', f'{floor - 1} passed;', 1)
+        reduced = data[:start] + block + data[end:]
         with self.assertRaisesRegex(ValueError, 'piso'):
             ci.verify_output(reduced, 'linux')
         start = data.index('Running tests/adapter_cli.rs')
@@ -70,19 +122,22 @@ class RustCITests(unittest.TestCase):
     def test_reject_filtered_or_interleaved_subprocess_reports(self):
         data = fixture()
         for altered in (data.replace('0 filtered out;', '1 filtered out;', 1),
-                        data.replace('running 46 tests', 'running 46 tests\nrunning 1 test'),
-                        data.replace('40 passed;', '40 passed; 1 filtered out;'),
-                        data.replace('test result: ok. 40 passed;',
+                        data.replace(QUEUE_HEADER, QUEUE_HEADER + '\nrunning 1 test'),
+                        data.replace(f'{QUEUE_PASSED} passed;', f'{QUEUE_PASSED} passed; 1 filtered out;'),
+                        data.replace(f'test result: ok. {QUEUE_PASSED} passed;',
                                      'test result: oktest second_open_is_refused ... . 1 passed;')):
+            self.assertNotEqual(altered, data)
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
     def test_malformed_duplicate_and_missing_results(self):
         data = fixture()
-        for altered in (data.replace('77 passed;', '76 passed;'),
+        count = ci.MIN_PASSED['src/lib.rs']
+        for altered in (data.replace(f'{count} passed;', f'{count - 1} passed;', 1),
                         data.replace('test result: ok.', 'test result: unfamiliar.', 1),
                         data.replace('Running unittests src/main.rs', 'Running unittests src/lib.rs'),
                         data.rsplit('test result:', 1)[0], ''):
+            self.assertNotEqual(altered, data)
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
@@ -110,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 218), ('win32', 214)):
+        for platform, expected in (('linux', 706), ('win32', 703)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -154,6 +209,218 @@ class RustCITests(unittest.TestCase):
                         data.replace(f'test {first} ... ok', 'test replacement ... ok', 1)):
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
+        for platform in ('linux', 'win32'):
+            reference = fixture(platform)
+            for name in ('integrated_queue_observes_quota_and_original_processes_before_publication',
+                         'contracts::disposable::shared::live::stops::input::local_input_needs_the_original_owner_attempt_request_and_publication',
+                         'contracts::disposable::shared::live::stops::input::a_later_publication_cannot_move_a_local_prefix_to_another_decision',
+                         'scratch::review::reopening_checks_the_whole_publication_including_a_nonvisible_record',
+                         'retry_waits_for_both_real_process_exit_and_declared_workspace_removal',
+                         'contracts::disposable::shared::continuity::a_competing_delivery_lease_blocks_reopening_before_the_first_write',
+                         'contracts::disposable::shared::continuity::a_consistent_pair_with_a_replaced_waiting_key_cannot_use_an_old_native_exit',
+                         'contracts::disposable::shared::continuity::a_real_submission_after_readiness_survives_the_interruption_and_resume',
+                         'contracts::disposable::shared::continuity::a_residual_delivery_blocks_even_the_first_interruption_of_the_watched_batch',
+                         'contracts::disposable::shared::continuity::capture::neither_text_nor_a_substituted_copy_can_authorize_the_first_write',
+                         'contracts::disposable::shared::continuity::capture::the_original_exit_is_required_both_for_the_copy_and_to_resume_the_remaining_step',
+                         'contracts::disposable::shared::continuity::reopening_before_retry_still_requires_the_siblings_observed_at_readiness',
+                         'contracts::disposable::shared::live::reconcile::a_new_tree_reading_cannot_extend_the_original_delivery_deadline',
+                         'contracts::disposable::shared::live::reconcile::an_exit_witness_without_a_reply_may_end_the_interruption_but_cannot_supply_a_retry',
+                         'contracts::disposable::shared::live::reconcile::losing_exclusion_after_exit_does_not_reopen_the_publication_or_spend_the_other_slot',
+                         'contracts::disposable::shared::live::reconcile::the_same_exit_number_does_not_transfer_cancellation_to_another_owner_or_attempt',
+                         'contracts::disposable::shared::live::reconcile::the_terminated_supervisor_never_accepts_a_second_decision_even_during_cleanup',
+                         'queue::scratch::echo::watch::progress::tests::a_new_tail_must_follow_the_existing_ids_and_cannot_create_exhausted_waiting_jobs',
+                         'queue::scratch::echo::watch::progress::tests::continuity_matches_the_queue_graph_up_to_the_last_attempt',
+                         'queue::storage::checkpoint::tests::creation::a_crash_at_each_creation_boundary_never_exposes_an_unconfirmed_queue',
+                         'queue::storage::checkpoint::tests::creation::the_creator_never_upgrades_a_divergent_marker_or_resumes_it_after_reopening',
+                         'queue::storage::replacement::initial::tests::changing_the_private_identity_or_bytes_never_publishes_or_removes_them',
+                         'queue::storage::replacement::initial::tests::the_initial_name_is_never_overwritten_even_when_it_appears_after_staging',
+                         'queue::storage::replacement::initial::tests::the_two_name_interval_is_never_a_readable_file_or_authority_to_delete_other_content',
+                         'queue::storage::replacement::tests::a_failed_strict_creation_cannot_be_reinterpreted_as_an_empty_legacy_queue',
+                         'contracts::disposable::shared::live::after_loss::a_direct_confirmation_after_loss_does_not_invent_a_second_tree_reading',
+                         'contracts::disposable::shared::live::after_loss::after_loss_a_competing_publication_or_foreign_entry_blocks_the_entire_decision',
+                         'contracts::disposable::shared::live::after_loss::identical_messages_on_different_channels_cannot_account_for_an_interruption',
+                         'contracts::disposable::shared::live::after_loss::replacing_a_reviewed_original_by_the_same_bytes_invalidates_the_exit',
+                         'contracts::disposable::shared::live::after_loss::the_final_echo_survives_as_an_observation_but_never_as_a_capture_or_a_retry',
+                         'contracts::disposable::shared::live::after_loss::the_original_response_and_the_unchanged_publication_are_both_required_after_loss',
+                         'contracts::disposable::shared::live::a_full_echo_with_a_zero_exit_and_no_native_receipt_cannot_free_the_attempt',
+                         'contracts::disposable::shared::live::abrupt_witness_loss_at_capacity_reaps_the_entire_tree_without_confirming_delivery',
+                         'contracts::limits::the_same_memory_request_fits_alone_but_is_denied_across_the_two_live_processes',
+                         'queue::scratch::echo::watch::native::tests::a_valid_receipt_for_another_end_or_another_delivery_never_confirms_the_tree',
+                         'queue::scratch::echo::watch::native::tests::tree_receipts_require_the_exact_scope_platform_and_both_resource_readings',
+                         'contracts::disposable::shared::live::an_unaccounted_entry_during_the_prefix_stops_delivery_and_preserves_every_reservation',
+                         'contracts::disposable::shared::live::stops::losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_attempt',
+                         'queue::scratch::allocation::tests::the_active_delivery_counts_once_and_cannot_reuse_an_identity_or_another_volume',
+                         'queue::scratch::echo::watch::native::tests::a_ready_extent_needs_the_original_volume_a_distinct_index_and_exact_allocation',
+                         'contracts::disposable::shared::live::losing_the_armed_witness_before_the_first_byte_leaves_no_descendants_or_confirmation',
+                         'a_guard_does_not_authorize_an_identical_queue_with_a_new_lock',
+                         'batch::a_divergent_queue_blocks_both_removals_after_observation',
+                         'continuity::a_changed_last_record_stops_a_stale_first_outcome',
+                         'continuity::a_detached_owner_cannot_overwrite_a_second_owners_recovery',
+                         'continuity::a_missing_or_copied_document_is_not_recreated_over_the_original',
+                         'continuity::a_new_document_is_not_replaced_by_a_previously_empty_queue',
+                         'continuity::a_review_cannot_create_or_repair_missing_files',
+                         'continuity::a_review_rejects_replaced_files_and_late_changes_before_interrupting',
+                         'continuity::a_separate_legacy_marker_requires_its_exact_contents',
+                         'continuity::an_outdated_queue_cannot_confirm_cancellation_or_idempotence',
+                         'continuity::an_unexpected_checkpoint_stops_the_simple_owner_and_a_prior_review',
+                         'continuity::concurrent_creators_have_one_winner_even_after_it_has_closed',
+                         'continuity::empty_fifo_and_interruption_receipts_require_the_current_queue',
+                         'continuity::hard_links_never_inherit_recovery_or_a_lock',
+                         'continuity::reviewing_a_running_queue_neither_interrupts_nor_keeps_the_lock',
+                         'continuity::strict_creation_persists_an_empty_queue_and_preserves_partial_initializations',
+                         'queue::tests::a_divergent_candidate_is_preserved_instead_of_confirming_its_original_bytes',
+                         'queue::tests::a_replaced_candidate_is_never_published_or_removed_on_failure',
+                         'queue::tests::guarded_attempts_share_the_marker_without_retaining_the_lock',
+                         'queue::tests::simple_publication_detects_changes_during_sync_and_requires_reopening',
+                         'queue::storage::checkpoint::tests::an_impossible_hidden_image_is_preserved_instead_of_settled_on_reopen',
+                         'scratch::publication_excludes_file_aliases_and_cross_volume_replacements_in_both_images',
+                         'scratch::v2_publication_refuses_impossible_fifo_histories_without_blocking_legacy_diagnosis',
+                         'queue::storage::checkpoint::tests::interrupted_retry_and_abandon_report_only_selected_tasks_without_acting_on_them',
+                         'scratch::publication_review::append_reports_only_the_new_interval_up_to_ten_thousand_jobs',
+                         'scratch::publication_review::both_sides_report_the_same_nonconsecutive_jobs_and_distinct_attempts',
+                         'scratch::publication_review::local_publication_observes_one_locked_pair_without_replaying_or_repairing_it',
+                         'scratch::publication_review::transitions_preserve_attempts_and_reject_mixed_or_partial_updates',
+                         'queue::scratch::echo::shared::a_changed_shared_binding_before_prepare_cannot_be_used_even_after_restoration',
+                         'queue::scratch::echo::shared::changed_delivery_during_sync_preserves_both_images_until_a_fresh_reopening',
+                         'queue::scratch::echo::shared::reopening_rechecks_the_shared_delivery_directory_after_claiming_slots',
+                         'queue::scratch::tests::a_late_directory_entry_stops_reopening_before_interrupting',
+                         'queue::storage::checkpoint::tests::a_changed_hidden_submission_invalidates_a_review_even_when_reports_are_identical',
+                         'scratch::review::a_second_owner_can_recover_but_an_older_review_cannot_interrupt_the_new_attempt',
+                         'scratch::review::echo_review_keeps_the_profile_and_requires_unchanged_shared_observations',
+                         'scratch::review::equal_counts_and_pending_attempts_do_not_cover_a_changed_key_or_slot_listing',
+                         'scratch::review::shared_layout_change_stops_a_batch_but_metadata_remains_available_during_delivery',
+                         'scratch::review::shared_metadata_loses_its_opening_when_delivery_is_replaced',
+                         'queue::storage::replacement::tests::a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection',
+                         'queue::storage::replacement::tests::occupied_names_and_recycled_ids_share_the_original_budget_without_replay',
+                         'queue::storage::replacement::tests::recycled_objects_are_held_empty_until_a_distinct_publication_is_ready',
+                         'queue::tracked::identities::a_new_batch_cannot_claim_an_existing_object_or_any_part_of_its_storage',
+                         'queue::tracked::identities::both_images_reserve_objects_until_release_has_been_published',
+                         'tracked::storage::observed_queue_objects_cannot_double_as_retained_folders_or_markers',
+                         'history::chain::a_chain_review_requires_two_complete_files_and_never_opens_a_destination',
+                         'history::chain::an_exact_extension_and_its_reverse_keep_interruption_cancellation_and_release_steps',
+                         'history::chain::equal_final_snapshots_do_not_conceal_reordered_cancellations',
+                         'history::chain::ten_thousand_attempts_are_paginated_only_after_both_histories_are_verified',
+                         'history::chain::the_complete_original_bytes_matter_even_when_step_counts_and_jobs_match',
+                         'hold::impossible_attempts_are_invalid_before_reading_any_archive_or_queue',
+                         'tracked::changes::a_pending_review_does_not_prevent_the_owner_from_finishing_an_area',
+                         'tracked::changes::an_in_place_marker_timestamp_change_invalidates_the_decision',
+                         'tracked::changes::recycling_an_empty_directory_without_a_marker_invalidates_review',
+                         'tracked::changes::replacing_a_removed_document_lock_or_marker_abandons_the_pending_decision',
+                         'tracked::history::recreating_the_capture_or_destination_after_removal_requires_a_new_decision',
+                         'bindings::a_released_object_can_be_reused_in_a_later_snapshot_but_not_while_retained',
+                         'bindings::an_ambiguous_live_document_is_never_rewritten_as_an_interruption',
+                         'bindings::different_names_cannot_cover_the_same_directory_marker_or_crossed_roles',
+                         'bindings::every_page_checks_the_last_claim_and_keeps_stable_groups_at_capacity',
+                         'bindings::history_checks_storage_roles_at_each_step_and_distinguishes_devices',
+                         'bindings::local_inspection_requires_the_original_lock_and_actual_root_without_opening_areas',
+                         'bindings::the_diagnostic_groups_roles_without_returning_object_values_or_authority',
+                         'contracts::disposable::shared::loss_decisions_require_the_same_shared_directories_as_the_interrupted_batch',
+                         'scratch::review::replacing_any_original_with_equal_bytes_requires_a_fresh_local_review',
+                         'scratch::losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue',
+                         'simple::missing_busy_incompatible_and_invalid_inputs_leave_no_new_files',
+                         'simple::paged_review_still_checks_the_last_of_ten_thousand_jobs',
+                         'simple::preview_reports_the_real_fifo_and_interruptions_without_disclosing_keys',
+                         'stream::a_changed_simple_queue_preserves_the_last_confirmed_prefix',
+                         'custody::cancellation_and_foreign_paths_block_a_batch_after_renewal',
+                         'custody::writes_count_each_shared_directory_once_and_never_overwrite',
+                         'guarded_release_rejects_a_copied_marker_and_a_repopulated_destination',
+                         'stream::invalid_frame_does_not_write_a_prefix_and_permanently_stops_the_stream',
+                         'stream::simultaneous_streams_on_one_queue_isolate_cancellation_and_quota',
+                         'queue::tests::uncertain_queue_sync_blocks_a_writer_even_when_its_job_did_not_change',
+                         'change_cli::scratch::tests::confirming_the_visible_image_is_separate_from_cancelling_attempts',
+                         'change_cli::scratch::tests::dropping_the_terminal_before_or_after_confirmation_preserves_the_correct_receipt_status',
+                         'change_cli::scratch::tests::operator_reviews_every_page_and_can_abandon_a_subset_after_interruption',
+                         'change_cli::scratch::tests::two_writes_are_visible_and_losing_the_race_does_not_repeat_the_change',
+                         'contracts::disposable::supervised_recovery::resume_once_after_loss_of_the_storage_process',
+                         'queue::storage::checkpoint::tests::decision::a_crash_at_either_write_never_replays_the_decision',
+                         'queue::storage::checkpoint::tests::decision::a_refused_second_rename_reports_the_committed_interruption',
+                         'scratch::decision::no_text_can_request_retry_or_silently_change_a_different_version',
+                         'scratch::decision::the_cli_reviews_a_lost_receipt_without_accepting_the_report_as_a_decision',
+                         'scratch::decision::waiting_pages_address_the_initial_and_requeued_versions_without_moving_the_fifo',
+                         'scratch::review::session::a_shared_queue_can_be_cancelled_but_a_record_never_supplies_a_witness',
+                         'scratch::review::session::losing_the_owner_then_abandoning_a_batch_preserves_other_work_and_counters',
+                         'scratch::review::session::refused_or_obsolete_selections_never_interrupt_an_unselected_task',
+                         'contracts::custodian::a_full_custodian_can_reconcile_and_reuse_all_slots_but_never_adopt_an_old_key',
+                         'contracts::custodian::foreign_return_with_identical_identifiers_refuses_the_whole_publication',
+                         'contracts::custodian::incomplete_observation_in_the_last_return_blocks_all_effects_then_allows_cancellation',
+                         'contracts::custodian::independent_readers_can_release_frames_and_return_results_in_reverse_order',
+                         'contracts::custodian::live_echo_across_reopening_cannot_finish_or_repeat_the_old_delivery',
+                         'contracts::custodian::losing_the_custodian_preserves_the_original_area_and_forbids_adoption',
+                         'contracts::custodian::unobserved_request_does_not_consume_a_sibling_or_another_owners_files',
+                         'contracts::custodian::witness_after_observer_and_supervisor_loss_must_confirm_both_processes',
+                         'queue::fixture::custodian::tests::keep_all_originals_until_each_uncertain_publication_is_reopened',
+                         'refusal::custodian::refused_publication_after_capture_cannot_replay_or_drop_the_echo',
+                         'refusal::custodian::refused_second_removal_keeps_both_guards_for_explicit_continuation',
+                         'change_cli::scratch::tests::batch::continuing_a_partial_decision_confirms_only_pending_versions_and_rechecks_the_private_pair',
+                         'queue::storage::checkpoint::tests::decision::batch::a_recycled_baseline_is_not_proof_of_replacement_and_a_stale_continuation_never_applies',
+                         'scratch::decision::batch::a_continuation_requires_partial_progress_and_rejects_divergence_without_writing',
+                         'change_cli::scratch::tests::batch::all_batch_confirmations_precede_the_first_write_and_each_names_the_affected_versions',
+                         'change_cli::scratch::tests::batch::interrupted_and_waiting_cancellations_are_confirmed_independently_on_an_idle_queue',
+                         'contracts::disposable::shared::batch::cancelled_waiting_prefix_keeps_only_the_watched_retry_for_a_new_review',
+                         'contracts::disposable::shared::batch::one_live_witness_settles_only_its_attempt_after_losing_all_shared_reservations',
+                         'contracts::disposable::shared::batch::shared_retry_requires_the_original_parent_even_when_both_subdirectories_move_together',
+                         'queue::scratch::recovery::comparison::model::forward_model_accepts_only_complete_publication_prefixes_for_every_mixed_decision',
+                         'queue::storage::checkpoint::tests::decision::batch::crash_before_or_after_each_phase_only_exposes_a_valid_prefix',
+                         'queue::storage::checkpoint::tests::decision::batch::failed_third_write_reports_confirmed_phases_and_preserves_the_remaining_version',
+                         'scratch::decision::batch::a_mixed_batch_cannot_smuggle_a_retry_or_omit_a_running_job',
+                         'scratch::decision::batch::out_of_order_or_partial_cancellations_never_match_a_confirmed_prefix',
+                         'scratch::decision::batch::the_operator_can_identify_remaining_work_without_disclosing_keys_or_replaying_a_phase',
+                         'scratch::review::batch::full_selection_rejects_stale_versions_duplicates_and_unrelated_publications',
+                         'scratch::review::batch::replacing_a_reviewed_directory_blocks_all_phases_including_the_interruption',
+                         'contracts::disposable::shared::outcomes::a_consistent_last_echo_still_requires_the_fixed_input_version_and_compiled_contract',
+                         'contracts::disposable::shared::outcomes::a_shared_queue_rejects_an_ok_pair_after_cancellation_or_failed_launch',
+                         'contracts::disposable::shared::outcomes::equal_ids_and_payloads_do_not_let_another_queue_supply_a_delivery',
+                         'contracts::disposable::shared::outcomes::observed_echo_and_cancellation_reach_the_inventory_with_distinct_native_results',
+                         'contracts::disposable::shared::outcomes::reading_external_pairs_does_not_lock_the_owner_or_mix_two_publications',
+                         'contracts::disposable::shared::outcomes::rejected_reply_and_valid_echo_with_late_exit_failure_both_keep_the_terminal_failure',
+                         'contracts::disposable::shared::outcomes::saved_native_pairs_match_the_cli_without_inventing_a_supervisor_exit_or_duration',
+                         'contracts::disposable::shared::live::stops::a_foreign_review_with_the_same_versions_cannot_control_either_child',
+                         'contracts::disposable::shared::live::stops::a_live_decision_cannot_be_resent_after_the_owner_disappears',
+                         'contracts::disposable::shared::live::stops::a_new_tree_observation_does_not_extend_the_deadline_of_the_first_decision',
+                         'contracts::disposable::shared::live::stops::a_proposal_for_another_attempt_or_an_extra_action_never_yields_a_command',
+                         'contracts::disposable::shared::live::stops::confirmation_after_owner_loss_requires_cancel_and_the_exact_publication_at_readiness',
+                         'contracts::disposable::shared::live::stops::exit_without_the_expected_decision_or_tree_confirmation_never_publishes_any_phase',
+                         'contracts::disposable::shared::live::stops::input::the_guard_never_releases_input_after_the_original_deadline',
+                         'contracts::disposable::shared::live::stops::input::missing_input_a_foreign_channel_or_a_different_frame_cannot_be_repaired_by_resending',
+                         'contracts::disposable::shared::live::stops::input::the_exact_request_does_not_replace_the_missing_running_publication',
+                         'contracts::disposable::shared::live::stops::input::a_new_publication_after_input_cannot_replace_the_one_observed_before_the_first_byte',
+                         'contracts::disposable::shared::live::stops::identical_exit_codes_from_two_live_supervisors_are_not_exchangeable',
+                         'contracts::disposable::shared::live::stops::losing_the_queue_after_the_cancel_signal_can_settle_the_original_exit_without_a_second_command',
+                         'contracts::disposable::shared::live::stops::loss_before_deciding_uses_the_same_channels_and_cannot_extend_the_cancellation',
+                         'contracts::disposable::shared::live::stops::publication_by_a_different_owner_during_exit_never_supplies_a_stop_receipt',
+                         'contracts::disposable::shared::live::stops::the_original_supervisor_stops_after_abrupt_storage_loss_and_preserves_every_sibling',
+                         'contracts::disposable::shared::live::stops::the_tree_can_be_observed_again_without_resending_or_republishing_the_stop',
+                         'contracts::disposable::shared::live::stops::unrelated_content_in_the_released_delivery_blocks_the_first_write_and_survives',
+                         'contracts::disposable::shared::live::stops::the_guard_reviews_a_full_queue_without_recreating_ten_thousand_attempts',
+                         'queue::tests::custodied_batch_sync_failure_requires_reopening_without_replaying',
+                         'live_second_child_blocks_disposal_of_both_custodied_areas',
+                         'batch::a_late_sibling_or_a_replaced_output_preserves_the_other_area',
+                         'batch::all_trees_must_be_confirmed_before_any_removal',
+                         'loss::supervisor_loss_never_restarts_or_adopts_unclaimed_areas',
+                         'batch::cancellation_or_a_new_attempt_blocks_removal_of_the_entire_batch',
+                         'batch::failed_publication_after_disposal_requires_fresh_observations',
+                         'batch::mixed_openings_never_consume_the_live_prefix',
+                         'batch::renewed_absence_is_required_before_deleting_a_pending_sibling',
+                         'workspace::writing::tests::failed_sync_after_last_chunk_cannot_complete_or_recover',
+                         'partial_output_survives_while_the_process_tree_is_alive_and_never_grants_a_retry',
+                         'workspace::writing::tests::short_write_or_sync_failure_only_allows_checked_discard',
+                         'workspace::creation::tests::exclusive_open_failure_never_unlinks_a_foreign_marker',
+                         'workspace::creation::tests::failed_marker_write_only_discards_a_verified_prefix',
+                         'workspace::creation::tests::unexpected_bytes_or_siblings_block_marker_rollback',
+                         'workspace::tests::original_marker_identity_is_required_even_before_handover',
+                         'workspace::removal::tests::unpublished_cleanup_keeps_unexpected_entries_and_copied_markers',
+                         'external_custody_survives_supervisor_death_without_exposing_the_output_directory',
+                         'interrupted_publication_requires_a_new_observation_of_the_retained_child',
+                         'forced_owner_death_preserves_orphan_during_sibling_cleanup',
+                         'failed_reopening_does_not_remove_a_live_tree_workspace',
+                         'planned_collection_enforces_each_quota_and_refuses_hard_links',
+                         'relocated_or_substituted_workspace_never_produces_a_receipt'):
+                with self.subTest(platform=platform, name=name):
+                    success = f'test {name} ... ok'
+                    self.assertEqual(reference.count(success), 1)
+                    replaced = reference.replace(success, 'test replacement ... ok')
+                    with self.assertRaises(ValueError):
+                        ci.verify_output(replaced, platform)
 
     def test_child_success_must_not_appear_in_outer_report(self):
         data = fixture()
@@ -161,8 +428,8 @@ class RustCITests(unittest.TestCase):
             'relative_queue_child', 'wrong_child', 'abrupt_queue_child', 'queue_kill_child',
             'queue_transition_batch_baseline_manual',
         ):
-            altered = data.replace('running 46 tests',
-                                   f'running 46 tests\ntest {name} ... ok')
+            altered = data.replace(QUEUE_HEADER, f'{QUEUE_HEADER}\ntest {name} ... ok')
+            self.assertNotEqual(altered, data)
             with self.assertRaises(ValueError):
                 ci.verify_output(altered, 'linux')
 
@@ -307,7 +574,7 @@ class RustCITests(unittest.TestCase):
         line_limit = max(map(len, report.splitlines(keepends=True)))
         with (patch.object(ci, 'MAX_LOG_CHARS', len(report)),
               patch.object(ci, 'MAX_LINE_CHARS', line_limit)):
-            self.assertEqual(len(ci.verify_output(report, 'linux')), 14)
+            self.assertEqual(len(ci.verify_output(report, 'linux')), 15)
             with self.assertRaises(ci.LogLimitError):
                 ci.verify_output(report + 'x', 'linux')
             with patch.object(ci, 'MAX_LINE_CHARS', line_limit - 1):

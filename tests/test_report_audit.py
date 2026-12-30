@@ -67,7 +67,7 @@ def documents():
     evidence = {'schema_version': 1, 'scope': benchmark_evidence.SCOPE,
                 'benchmark': v2, 'before': obs, 'after': copy.deepcopy(obs),
                 **dict.fromkeys(benchmark_evidence.FLAGS, False)}
-    from test_metadata_verify import documents as native_documents
+    from tests.test_metadata_verify import documents as native_documents
     telemetry = nvidia_telemetry.result('unavailable')
     compared = nvidia_telemetry.compare_reports(telemetry, telemetry)
     legacy = {'schema_version': 1, 'scope': 'explicit_local_documents',
@@ -558,7 +558,7 @@ class ReportAuditTests(unittest.TestCase):
             self.assertNotIn(b'private-document-', dossier)
 
     def test_native_mixed_cli_and_saved_panel(self):
-        from test_metadata_verify import documents as native_documents
+        from tests.test_metadata_verify import documents as native_documents
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             native = native_documents()

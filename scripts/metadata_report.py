@@ -1,13 +1,14 @@
 """Consolida metadados declarados num relatório local; não executa tarefas."""
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 
 if __package__:
+    from . import a2_process_limits as process
     from .cli_exit import exit_cli, report_error
     from .workspace_output import publish
-    from .hardware_summary import (MAX_INPUT, reject_constant, render_summary, validate_inventory,
-                                   unique_object, validate_summary)
+    from .hardware_summary import MAX_INPUT, reject_constant, render_summary, unique_object
     from .local_input import read_regular_file, read_stdin
     from .exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
     from .nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
@@ -19,10 +20,10 @@ if __package__:
     from .queue_summary import MAX_QUEUE_INPUT, decode_snapshot, summarize_queue
     from .queue_compare import compare_snapshots
 else:
+    import a2_process_limits as process
     from cli_exit import exit_cli, report_error
     from workspace_output import publish
-    from hardware_summary import (MAX_INPUT, reject_constant, render_summary, validate_inventory,
-                                   unique_object, validate_summary)
+    from hardware_summary import MAX_INPUT, reject_constant, render_summary, unique_object
     from local_input import read_regular_file, read_stdin
     from exchange_summary import MAX_SUMMARY_INPUT, decode_summary, validate_summary as validate_exchange
     from nvidia_summary import NVIDIA_MAX_INPUT, decode_projection, validate_summary as validate_nvidia_summary
@@ -55,25 +56,23 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
     references, comparison = data['references'], data['comparison']
     validate_manifest_pair(references, comparison)
     # O operador escolhe a representação de entrada; nunca inferir pelo JSON.
-    # Ambas as opções produzem o mesmo texto a partir da projeção validada.
+    # O texto e os detalhes usam sempre a mesma projeção validada.
     if type(structured_inventory) is not bool or type(resource_comparison) is not bool:
         raise ValueError('Opção de projeção inválida.')
     if resource_comparison and (not structured_inventory or adapter is NO_ADAPTER):
         raise ValueError('Comparação de recursos exige descritor e inventário estruturado.')
     if free_vram is not NO_TELEMETRY and not resource_comparison:
         raise ValueError('Telemetria exige comparação de recursos.')
-    if inventory_kind == 'inventory':
-        projection = validate_inventory(data['inventory'])
-    elif inventory_kind == 'summary':
-        projection = validate_summary(data['inventory'])
-    else:
-        raise ValueError('Tipo de inventário não suportado.')
+    if inventory_kind in process.KINDS and not structured_inventory:
+        raise ValueError('Os limites exigem inventário estruturado.')
+    projection, observed_limits = process.read_inventory(data['inventory'], inventory_kind)
     inventory = render_summary(projection)
-    # Nunca republicar os campos não consumidos do inventário.
+    # Nunca republicar os campos não consumidos do inventário. As descrições
+    # validadas ficam independentes do chamador e de futuras projeções.
     report = {
         'schema_version': 1,
-        'references': references,
-        'comparison': comparison,
+        'references': deepcopy(references),
+        'comparison': deepcopy(comparison),
         'inventory_summary': inventory,
         'content_verified': False,
         'review_verified': False,
@@ -86,12 +85,13 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
     # seleção de backend nem autorização.
     if adapter is not NO_ADAPTER:
         validate_adapter(adapter)
-        report['adapter'] = adapter
+        report['adapter'] = deepcopy(adapter)
     if previous_queue is not NO_QUEUE:
         if queue is NO_QUEUE:
             raise ValueError('A fila anterior exige uma fila atual.')
         queue_comparison = compare_snapshots(previous_queue, queue)
-        report['queue_summary'] = queue_comparison['current']
+        # As duas secções representam a mesma fotografia mas são independentes.
+        report['queue_summary'] = deepcopy(queue_comparison['current'])
         report['queue_comparison'] = queue_comparison
     elif queue is not NO_QUEUE:
         report['queue_summary'] = summarize_queue(queue)
@@ -99,14 +99,16 @@ def build_report(data, *, inventory_kind='inventory', adapter=NO_ADAPTER, queue=
         report['exchange_summary'] = validate_exchange(exchange)
     if nvidia is not NO_NVIDIA:
         validate_nvidia_summary(nvidia)
-        report['nvidia_summary'] = nvidia
+        report['nvidia_summary'] = deepcopy(nvidia)
     if free_vram is not NO_TELEMETRY:
-        report['nvidia_free_vram'] = nt.validate_free_vram_projection(free_vram)
+        report['nvidia_free_vram'] = deepcopy(nt.validate_free_vram_projection(free_vram))
     if resource_comparison:
         report['resource_comparison'] = compare_resources(
             adapter, projection, inventory_kind='summary',
             nvidia=nvidia if nvidia is not NO_NVIDIA else None,
             free_vram=free_vram if free_vram is not NO_TELEMETRY else None)
+    if observed_limits is not None:
+        report['process_limits'] = process.build(observed_limits, report.get('resource_comparison'))
     return report
 
 
@@ -252,8 +254,8 @@ def main():
                         help='envelope ou describe-pair guardado; não consultar stdin')
     parser.add_argument('--inventory', type=Path, metavar='FICHEIRO',
                         help='inventário ou resumo guardado; a entrada contém apenas describe-pair')
-    parser.add_argument('--inventory-kind', choices=('inventory', 'summary'), default='inventory',
-                        help='tipo do inventário fornecido (por defeito: v6 bruto)')
+    parser.add_argument('--inventory-kind', choices=process.INVENTORY_KINDS, default='inventory',
+                        help='inventário v6, resumo ou observação de grupo com --structured-inventory')
     parser.add_argument('--adapter', type=Path, metavar='FICHEIRO',
                         help='resposta guardada de describe-adapter 1 (opcional, declarativa)')
     parser.add_argument('--queue', type=Path, metavar='FICHEIRO',
@@ -273,6 +275,8 @@ def main():
     parser.add_argument('--output', type=Path, metavar='NOVO_FICHEIRO',
                         help='publicar sem substituir ficheiros; exige hard links')
     args = parser.parse_args()
+    if args.inventory_kind in process.KINDS and not args.structured_inventory:
+        parser.error('Os limites do processo exigem --structured-inventory.')
     if args.telemetry is not None and not args.resource_comparison:
         parser.error('--telemetry exige --resource-comparison.')
     if args.resource_comparison and (args.adapter is None or not args.structured_inventory):

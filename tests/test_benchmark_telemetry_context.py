@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 from scripts import benchmark_evidence as evidence, benchmark_session as session
 from scripts import benchmark_suite as suite, nvidia_telemetry as telemetry, report_audit
-from test_benchmark_session import REVISION, observations, report
-from test_vram_distribution import inventory, session as max_session
+from tests.test_benchmark_session import REVISION, observations, report
+from tests.test_vram_distribution import inventory, session as max_session
 from scripts.hardware_summary import MAX_UINT64
 
 ROOT = Path(__file__).resolve().parents[1]

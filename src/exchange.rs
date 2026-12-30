@@ -19,7 +19,8 @@ pub const MAX_REQUEST_ID: u64 = 4_294_967_295;
 pub const SEPARATOR: &[u8] = b"---\n";
 
 /// Operações admitidas em v1. Qualquer outra fica fora do âmbito do contrato.
-pub const OPERATIONS: [&str; 1] = ["fixture-echo"];
+pub const FIXTURE_ECHO: &str = "fixture-echo";
+pub const OPERATIONS: [&str; 1] = [FIXTURE_ECHO];
 
 pub const REQUEST_FIELDS: [&str; 6] = [
     "contract",
@@ -78,7 +79,7 @@ pub(crate) struct RequestView<'a> {
     pub(crate) request_id: u64,
     adapter_id: &'a str,
     adapter_version: Version,
-    operation: &'static str,
+    pub(crate) operation: &'static str,
     pub(crate) payload: &'a [u8],
 }
 

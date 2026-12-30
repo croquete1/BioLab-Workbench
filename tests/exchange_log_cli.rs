@@ -3,7 +3,8 @@ use biolab_core::exchange::{
     encode_request, encode_response, ExchangeError, Request, Response, Status,
 };
 use biolab_core::exchange_log::{
-    check_log, check_log_reader, LogError, LogReadError, MAX_LOG_BYTES, MAX_PAIRS,
+    check_log, check_log_reader, describe_log_reader, LogError, LogReadError, MAX_LOG_BYTES,
+    MAX_PAIRS,
 };
 use std::io::{self, Read, Write};
 use std::process::{Command, Output, Stdio};
@@ -69,6 +70,101 @@ fn cli(args: &[&str], input: &[u8]) -> Output {
         .unwrap();
     child.stdin.take().unwrap().write_all(input).unwrap();
     child.wait_with_output().unwrap()
+}
+
+#[test]
+fn description_keeps_the_embedded_descriptor_and_redacts_payloads() {
+    let pairs = [
+        pair(9, b"private-echo\x00\xff", Status::Ok),
+        pair(1, b"", Status::Ok),
+        pair(7, b"private-rejected", Status::Rejected),
+    ];
+    let input = log(DESCRIPTOR, &pairs);
+    let detail = describe_log_reader("1", &mut Fragmented::new(&input, 1)).unwrap();
+    assert_eq!(
+        detail.descriptor,
+        biolab_core::adapter::parse_descriptor("1", DESCRIPTOR).unwrap()
+    );
+    assert_eq!(detail.summary, check_log("1", &input).unwrap());
+    assert_eq!(detail.pairs.len(), 3);
+    assert_eq!(detail.pairs[0].request_id, 9);
+    assert_eq!(detail.pairs[1].response_payload_bytes, 0);
+    assert_eq!(detail.pairs[2].status, Status::Rejected);
+    assert_eq!(detail.pairs[2].request_payload_bytes, 16);
+    assert_eq!(detail.pairs[2].response_payload_bytes, 0);
+    assert!(!format!("{detail:?}").contains("private"));
+    let result = cli(&["describe-exchange-log", "1"], &input);
+    assert!(result.status.success());
+    assert!(result.stderr.is_empty());
+    let json = String::from_utf8(result.stdout).unwrap();
+    assert!(!json.contains("private"));
+    let adapter = cli(&["describe-adapter", "1"], DESCRIPTOR);
+    let summary = cli(&["check-exchange-log", "1"], &input);
+    for (name, output) in [("descriptor", adapter), ("summary", summary)] {
+        assert!(output.status.success());
+        let value = String::from_utf8(output.stdout).unwrap();
+        assert!(json.contains(&format!("\"{name}\":{},", value.trim_end())));
+    }
+}
+
+#[test]
+fn description_never_publishes_a_valid_prefix_or_masks_io_failure() {
+    let pairs = [
+        pair(1, b"private", Status::Ok),
+        pair(2, b"private", Status::Ok),
+    ];
+    let input = log(DESCRIPTOR, &pairs);
+    let mut broken = Fragmented::new(&input, 7);
+    broken.end_error = Some(io::ErrorKind::BrokenPipe);
+    assert_eq!(
+        describe_log_reader("1", &mut broken),
+        Err(LogReadError::Read(io::ErrorKind::BrokenPipe))
+    );
+    let mut invalid = input.clone();
+    *invalid.last_mut().unwrap() ^= 1;
+    let mut trailing = input.clone();
+    trailing.push(0);
+    let duplicate = log(DESCRIPTOR, &[pairs[0].clone(), pairs[0].clone()]);
+    for bytes in [&input[..input.len() - 1], &invalid, &trailing, &duplicate] {
+        let result = cli(&["describe-exchange-log", "1"], bytes);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(!String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("private"));
+    }
+    let mut unread = Fragmented::new(&input, 1);
+    assert_eq!(
+        describe_log_reader("2", &mut unread),
+        Err(LogError::UnsupportedVersion.into())
+    );
+    assert_eq!(unread.calls, 0);
+}
+
+#[test]
+fn description_is_bounded_even_at_maximum_pair_and_frame_sizes() {
+    let payload = vec![0xff; biolab_core::exchange::MAX_PAYLOAD_BYTES];
+    let pairs: Vec<_> = (0..MAX_PAIRS)
+        .map(|index| {
+            pair(
+                biolab_core::exchange::MAX_REQUEST_ID - index as u64,
+                &payload,
+                Status::Ok,
+            )
+        })
+        .collect();
+    let input = log(DESCRIPTOR, &pairs);
+    let description = describe_log_reader("1", &mut input.as_slice()).unwrap();
+    assert_eq!(description.pairs.len(), MAX_PAIRS);
+    assert_eq!(description.summary, check_log("1", &input).unwrap());
+    let output = cli(&["describe-exchange-log", "1"], &input);
+    assert!(output.status.success());
+    assert!(output.stdout.len() <= 16 * 1024);
+    let excessive = vec![0; MAX_LOG_BYTES + 1];
+    assert_eq!(
+        describe_log_reader("1", &mut excessive.as_slice()),
+        Err(LogError::TooLarge.into())
+    );
 }
 
 #[test]

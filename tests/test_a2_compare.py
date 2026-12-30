@@ -93,6 +93,24 @@ class A2CompareTests(unittest.TestCase):
             for private in (b'private-', b'620.70', b'00000000:01:00.0', b'a' * 64):
                 self.assertNotIn(private, raw)
 
+    def test_options_are_boolean_even_when_structured_inventory_is_absent(self):
+        old, _, _, _ = reports()
+        base = a2_verify.verify_json(metadata_report.parse_report(encode(old)))
+        detailed = a2_verify.verify_json(metadata_report.parse_report(
+            encode(old), structured_inventory=True))
+        for previous, current in ((base, base), (base, detailed), (detailed, base),
+                                  (detailed, detailed)):
+            for bad in (None, 0, 1, 'false', []):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    a2_compare.compare_verified(previous, current, include_vram_distribution=bad)
+            for good in (False, True):
+                result = a2_compare.compare_verified(previous, current, include_vram_distribution=good)
+                details = result.get('inventory_details_comparison', {})
+                if previous is detailed and current is detailed:
+                    self.assertEqual('vram_distribution' in details['fields'], good)
+                else:
+                    self.assertIsNone(details.get('fields'))
+
     def test_absence_unknown_zero_and_unchanged(self):
         old, _, options, _ = reports()
         base = a2_verify.verify_json(metadata_report.parse_report(encode(old)))
