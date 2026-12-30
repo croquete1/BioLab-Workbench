@@ -212,12 +212,17 @@ def _failure_code(error: Exception) -> int:
         "tests.fixtures.echo_profile": 57,
         "tests.fixtures.echo_job": 58,
     }
+    stage = None
     while trace is not None:
         module = trace.tb_frame.f_globals.get("__name__")
-        if module in stages:
-            return stages[module]
+        if stage is None:
+            stage = stages.get(module)
+        if stage == 56 and module == "tests.fixtures.extent_windows":
+            detail = {"_preallocate": 60, "_initialize": 61, "_verify": 62, "_deny_growth": 63}
+            if trace.tb_frame.f_code.co_name in detail:
+                return detail[trace.tb_frame.f_code.co_name]
         trace = trace.tb_next
-    return 59
+    return stage or 59
 
 
 class StartupRefusal(limits.ObservationError):
@@ -236,7 +241,7 @@ def _initial_notice(supervisor: subprocess.Popen, mode: str, deadline: float) ->
         if mode == "deliver-integrated" and sys.platform == "win32":
             code = supervisor.wait(timeout=min(0.1, limits.remaining(deadline)))
             limits.remaining(deadline)
-            if 51 <= code <= 59:
+            if 51 <= code <= 63:
                 raise StartupRefusal(code) from None
         raise
 
@@ -318,7 +323,7 @@ def guarded(frame: bytes, deadline: float, *, integrated: bool = False) -> tuple
     try:
         result = _observe(frame, mode, deadline, True)
     except StartupRefusal as error:
-        if integrated and sys.platform == "win32" and 51 <= error.code <= 59:
+        if integrated and sys.platform == "win32" and 51 <= error.code <= 63:
             return error.code, b""
         raise
     if integrated and result.action == b"X":

@@ -161,7 +161,7 @@ fn deliver(
                 while Instant::now() < end {
                     match owner.0.try_wait() {
                         Ok(Some(status)) => {
-                            if let Some(code @ 51..=59) = status.code() {
+                            if let Some(code @ 51..=63) = status.code() {
                                 *refusal = code as u8;
                             }
                             break;

@@ -32,11 +32,57 @@ def _free_in_test_volume(root: Path) -> int | None:
 
 
 class EchoStorageTests(unittest.TestCase):
+    def _verify_windows_reservation(self):
+        from unittest.mock import Mock
+        from tests.fixtures import echo_loss, extent_windows as files
+
+        # No mesmo objeto, a reserva não pode aumentar o comprimento lógico.
+        for allocated, length, accepted in ((65536, 0, True), (61440, 0, False),
+                                            (69632, 0, False), (65536, 65536, False)):
+            kernel = Mock()
+
+            def reserve(handle, kind, size, count):
+                self.assertEqual((handle, kind, size._obj.value, count), (42, 5, 65536, 8))
+                return True
+
+            def inspect(handle, kind, data, count):
+                if kind == files.FILE_STANDARD_INFO:
+                    data._obj.allocation = allocated
+                    data._obj.length = length
+                    data._obj.links = 1
+                return True
+
+            kernel.SetFileInformationByHandle.side_effect = reserve
+            kernel.GetFileInformationByHandleEx.side_effect = inspect
+            if accepted:
+                files._preallocate(kernel, 42, storage.SIZE)
+            else:
+                try:
+                    files._preallocate(kernel, 42, storage.SIZE)
+                except ObservationError as error:
+                    self.assertEqual(echo_loss._failure_code(error), 60)
+                else:
+                    self.fail("unexpected allocation")
+            kernel.SetFileInformationByHandle.assert_called_once()
+            kernel.WriteFile.assert_not_called()
+
+        kernel = Mock()
+        kernel.WriteFile.return_value = True
+        try:
+            files._initialize(kernel, 42, 1)
+        except ObservationError as error:
+            self.assertEqual(echo_loss._failure_code(error), 61)
+        else:
+            self.fail("short write accepted")
+        kernel.WriteFile.assert_called_once()
+        kernel.FlushFileBuffers.assert_not_called()
+
     def test_ntfs_counter_loss_after_start_is_a_failed_proof(self):
         from contextlib import nullcontext
         from unittest.mock import Mock, patch
         from tests.fixtures import extent_windows as files, ntfs_probe as probe
 
+        self._verify_windows_reservation()
         candidate = probe._Candidate(Path("fixture"), "native", 32 * 1024 * 1024, 4096, (42, 71))
         for stage in ("initial", "running", "final", "closed", "success"):
             kernel = Mock()

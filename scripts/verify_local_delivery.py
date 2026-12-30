@@ -227,6 +227,7 @@ def _owner_status(code: int) -> str:
         45: "issue", 46: "input", 47: "handshake", 48: "notify",
         51: "disk_full", 52: "access", 53: "sharing", 54: "timeout",
         55: "volume", 56: "extent", 57: "worker", 58: "job", 59: "supervisor",
+        60: "preallocate", 61: "initialize", 62: "allocation_check", 63: "growth_check",
     }.get(code)
     return f" owner:{code}" + (f" stage:{stage}" if stage else "")
 

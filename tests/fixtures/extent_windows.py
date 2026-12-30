@@ -18,6 +18,7 @@ OPEN_REPARSE_POINT = 0x00200000
 FILE_ATTRIBUTE_NORMAL = 0x80
 SPARSE_REPARSE_COMPRESSED = 0x200 | 0x400 | 0x800
 FILE_STANDARD_INFO = 1
+FILE_ALLOCATION_INFO = 5
 FILE_ATTRIBUTE_TAG_INFO = 9
 PAGE_READWRITE = 4
 FILE_MAP_WRITE = 2
@@ -40,6 +41,7 @@ def _api():
     kernel.CreateFileW.restype = handle
     kernel.WriteFile.argtypes = [handle, pointer, word, P(word), pointer]
     kernel.FlushFileBuffers.argtypes = [handle]
+    kernel.SetFileInformationByHandle.argtypes = [handle, w.INT, pointer, word]
     kernel.GetFileInformationByHandleEx.argtypes = [handle, w.INT, pointer, word]
     kernel.CreateFileMappingW.argtypes = [handle, pointer, word, word, word, w.LPCWSTR]
     kernel.CreateFileMappingW.restype = handle
@@ -58,7 +60,7 @@ def _check(value) -> None:
         raise ctypes.WinError(ctypes.get_last_error())
 
 
-def _verify(kernel, handle: int, total: int) -> int:
+def _verify(kernel, handle: int, total: int, *, reserved: bool = False) -> int:
     info = _Standard()
     tag = (w.DWORD * 2)()
     _check(kernel.GetFileInformationByHandleEx(
@@ -68,8 +70,26 @@ def _verify(kernel, handle: int, total: int) -> int:
         handle, FILE_ATTRIBUTE_TAG_INFO, tag, ctypes.sizeof(tag),
     ))
     require(not info.directory and info.links == 1 and not tag[0] & SPARSE_REPARSE_COMPRESSED)
-    require(info.length == info.allocation == total)
+    require(info.allocation == total and info.length == (0 if reserved else total))
     return info.allocation
+
+
+def _preallocate(kernel, handle: int, total: int) -> None:
+    # Reservar a capacidade exata no objeto exclusivo, sem adiantar o EOF.
+    size = ctypes.c_longlong(total)
+    _check(kernel.SetFileInformationByHandle(
+        handle, FILE_ALLOCATION_INFO, ctypes.byref(size), ctypes.sizeof(size),
+    ))
+    _verify(kernel, handle, total, reserved=True)
+
+
+def _initialize(kernel, handle: int, slots: int) -> None:
+    total = extent_size(slots)
+    written = w.DWORD()
+    _check(kernel.WriteFile(handle, INITIAL * slots, total, ctypes.byref(written), None))
+    require(written.value == total)
+    _check(kernel.FlushFileBuffers(handle))
+    _verify(kernel, handle, total)
 
 
 def _closed(path: Path) -> None:
@@ -128,11 +148,8 @@ def mapped(slots: int):
         cleanup.callback(_closed, path)
         try:
             require(not os.get_handle_inheritable(raw))
-            written = w.DWORD()
-            _check(kernel.WriteFile(raw, INITIAL * slots, total, ctypes.byref(written), None))
-            require(written.value == total)
-            _check(kernel.FlushFileBuffers(raw))
-            _verify(kernel, raw, total)
+            _preallocate(kernel, raw, total)
+            _initialize(kernel, raw, slots)
             process = kernel.GetCurrentProcess()
             observer = w.HANDLE()
             _check(kernel.DuplicateHandle(

@@ -213,14 +213,14 @@ class EchoProbeTests(unittest.TestCase):
         with (patch.object(echo_loss.sys, "platform", "win32"),
               patch.object(limits, "remaining", return_value=1),
               patch.object(limits, "take_control", side_effect=limits.ObservationError("PRIVATE"))):
-            for code in range(51, 60):
+            for code in range(51, 64):
                 child.wait.return_value = code
                 with self.assertRaises(echo_loss.StartupRefusal) as caught:
                     echo_loss._initial_notice(child, "deliver-integrated", 1)
                 with patch.object(echo_loss, "_observe", side_effect=caught.exception):
                     self.assertEqual(echo_loss.guarded(FRAME, 1, integrated=True), (code, b""))
                 self.assertIn("stage:", delivery._owner_status(code))
-            for code in (0, 24, 50, 60):
+            for code in (0, 24, 50, 64):
                 child.wait.return_value = code
                 with self.assertRaisesRegex(limits.ObservationError, "PRIVATE"):
                     echo_loss._initial_notice(child, "deliver-integrated", 1)
