@@ -187,6 +187,56 @@ class EchoProbeTests(unittest.TestCase):
                         for case, row in zip(delivery.Case, rows, strict=True):
                             self.assertIn(f"{case.value} {quota}=2097152 ", row)
 
+    def test_delivery_evidence_requires_same_commit_and_complete_pair(self):
+        import json
+        from scripts import check_delivery_evidence as evidence, verify_local_delivery as delivery
+
+        sha = "a1" * 20
+        with tempfile.TemporaryDirectory() as parent:
+            windows, linux = Path(parent) / "windows", Path(parent) / "linux"
+            for folder in (windows, linux):
+                folder.mkdir()
+                (folder / "commit").write_bytes(sha.encode() + b"\n")
+                (folder / "exit").write_bytes(b"0\n")
+                (folder / "stderr").write_bytes(b"")
+            for profile, win, lin in (("standard", "aplicação-Windows", "reservas"),
+                                      ("physical", "NTFS", "tmpfs")):
+                for folder, quota, process, end in ((windows, win, "Job=0", "\r\n"),
+                                                    (linux, lin, "waitpid=ECHILD", "\n")):
+                    rows = [f"F02 integração {case.value} {quota}=2097152 {process} reabertura=ok{end}"
+                            for case in delivery.Case]
+                    (folder / "stdout").write_bytes("".join(rows).encode())
+                args = (profile, sha, windows, linux)
+                result = evidence.check(*args)
+                self.assertEqual(result["linux"]["cases"], 8)
+                for field in ("origin_verified", "execution_authorized", "phase_approved"):
+                    self.assertIs(result[field], False)
+                with self.assertRaises(ValueError):
+                    evidence.check("standard" if profile == "physical" else "physical", *args[1:])
+                for folder in (windows, linux):
+                    raw = (folder / "stdout").read_bytes()
+                    lines = raw.splitlines(keepends=True)
+                    for name, value in (("exit", b"3\n"), ("exit", b"1\n"), ("stderr", b"x"),
+                                        ("commit", b"b" * 40 + b"\n"), ("stdout", raw[:-1]),
+                                        ("stdout", raw.replace(b"2097152", b"2097151", 1)),
+                                        ("stdout", lines[1] + b"".join(lines[1:])),
+                                        ("stdout", b"".join(reversed(lines))), ("stdout", raw + b"x" * 2048)):
+                        path = folder / name
+                        saved = path.read_bytes()
+                        path.write_bytes(value)
+                        with self.subTest(profile=profile, field=name), self.assertRaises(ValueError):
+                            evidence.check(*args)
+                        path.write_bytes(saved)
+
+            for invocation in (["-m", "scripts.check_delivery_evidence"], ["scripts/check_delivery_evidence.py"]):
+                command = [sys.executable, "-B", "-X", "utf8", *invocation, *args]
+                good = subprocess.run(command, cwd=DIRECTORY.parents[1], capture_output=True, timeout=15)
+                self.assertEqual((good.returncode, good.stderr), (0, b""))
+                self.assertEqual(json.loads(good.stdout), result)
+                bad = subprocess.run(command[:-1] + [windows], cwd=DIRECTORY.parents[1],
+                                     capture_output=True, timeout=15)
+                self.assertEqual((bad.returncode, bad.stdout), (2, b""))
+
     def test_bundle_is_pinned_and_content_changes_require_another_descriptor(self):
         current = DESCRIPTOR.read_bytes().replace(b"\r\n", b"\n")
         self.assertEqual(probe.fixture_descriptor(), current)
