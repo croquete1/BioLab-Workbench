@@ -15,6 +15,31 @@ def payload(rows):
 
 
 class GraphicsTests(unittest.TestCase):
+    def test_windows_pci_rejects_empty_or_repeated_components(self):
+        prefix = r'PCI\VEN_10DE&DEV_1234'
+        good = {'Name': 'Adaptador', 'DriverVersion': '1.0',
+                'PNPDeviceID': prefix + r'&SUBSYS_12345678&REV_01\4&PRIVATE&0'}
+        for suffix in ('&', '\\', '&&REV_01', '&REV_01&', '&\\PRIVATE',
+                       r'\\PRIVATE', r'\PRIVATE\EXTRA', '&dev_4567',
+                       r'&REV_02&Ven_1234\PRIVATE', '&DEV_1234'):
+            with self.subTest(suffix=suffix):
+                bad = {**good, 'PNPDeviceID': prefix + suffix}
+                result = graphics.parse_windows_displays(payload([good, bad]))
+                self.assertEqual(result['status'], 'partial')
+                first, second = result['devices']
+                self.assertEqual((first['vendor_id'], first['device_id']), ('0x10de', '0x1234'))
+                self.assertIsNone(second['vendor_id'])
+                self.assertIsNone(second['device_id'])
+                self.assertNotIn('PRIVATE', json.dumps(result))
+
+    def test_windows_pci_instance_is_opaque(self):
+        row = {'Name': 'Adaptador', 'DriverVersion': '1.0',
+               'PNPDeviceID': r'pci\ven_10de&dev_abcd\PRIVATE&DEV_4567'}
+        result = graphics.parse_windows_displays(payload([row]))
+        self.assertEqual(result['status'], 'observed')
+        self.assertEqual(result['devices'][0]['device_id'], '0xabcd')
+        self.assertNotIn('PRIVATE', json.dumps(result))
+
     def test_windows_pci_ids_without_instance_identifier(self):
         result = graphics.parse_windows_displays(payload([
             {'Name': 'Adaptador', 'DriverVersion': '1.2.3',

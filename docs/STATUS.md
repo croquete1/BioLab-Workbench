@@ -1,6 +1,6 @@
 # Estado do projeto
 
-Atualizado a 2026-12-29. Consulte os critérios no [roadmap](ROADMAP.md) e as entregas e provas anteriores no [histórico](HISTORICO.md).
+Atualizado a 2026-12-30. Consulte os critérios no [roadmap](ROADMAP.md) e as entregas e provas anteriores no [histórico](HISTORICO.md).
 
 **6 de 47 critérios e 2 de 14 fases encerrados (F00 e F01).**
 
@@ -10,6 +10,8 @@ Atualizado a 2026-12-29. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 - **F01 — Auditoria e seleção de upstreams.** RDKit, OpenMM e Mol* passaram nos smoke tests em Linux e Windows, e o proprietário aceitou a arquitetura de núcleo mínimo com adaptadores externos ([ADR-001, opção B](ADR-001.md#adr-001--núcleo-mínimo-ou-fork-integral)). As decisões seguiram o regime F01 assistido do [AGENTS.md](../AGENTS.md): revisão técnica por agente, não independente, sujeita a revisão posterior. Não autorizam integração, execução científica nem redistribuição.
 
 ## Fase atual: F02 — Núcleo local e isolamento
+
+Na F02.1, o [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) corrige a leitura de [identificadores PCI no Windows](HARDWARE.md#identificadores-pci-no-windows). Os testes sintéticos confirmam que um registo truncado ou com códigos repetidos fica sem os dois códigos e preserva os restantes dispositivos. Falta validar a matriz integral Windows e Linux no novo commit.
 
 | Critério | O que existe | O que falta |
 | --- | --- | --- |
