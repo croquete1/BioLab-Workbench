@@ -117,8 +117,15 @@ class ObservationTests(unittest.TestCase):
 
     def test_no_identity_in_output_and_no_authority(self):
         sample = limits.Sample('observed', {'pids_max': 5}, (110000001, 420000002))
-        result = limits._report(sample, {'schema_version': 6}, sample)
-        self.assertEqual(result['inventory'], {'schema_version': 6})
+        source = {'schema_version': 6, 'graphics': {'devices': [{'index': 0}]}}
+        result = limits._report(sample, source, sample)
+        other = limits._report(sample, source, sample)
+        source['graphics']['devices'][0]['index'] = 1
+        self.assertEqual(result['inventory']['graphics']['devices'], [{'index': 0}])
+        result['inventory']['graphics']['devices'].clear()
+        self.assertEqual(other['inventory']['graphics']['devices'], [{'index': 0}])
+        self.assertEqual(source['graphics']['devices'], [{'index': 1}])
+        self.assertEqual(result['inventory']['schema_version'], 6)
         self.assertEqual(result['limits']['values'], {'pids_max': 5})
         sample.values.clear()
         self.assertEqual(result['limits']['values'], {'pids_max': 5})

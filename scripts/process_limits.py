@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import ExitStack
+from copy import deepcopy
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -210,7 +211,7 @@ def _sample() -> Sample:
 def _report(before: Sample, snapshot: dict, after: Sample) -> dict:
     sample = before if before == after else Sample('unstable')
     source = {'linux': 'cgroup_v2_current', 'win32': 'windows_job_current'}.get(sys.platform)
-    return dict(schema_version=1, scope='local_process_observation', inventory=snapshot,
+    return dict(schema_version=1, scope='local_process_observation', inventory=deepcopy(snapshot),
                 limits=dict(source=source, status=sample.status,
                             values=None if sample.values is None else sample.values.copy()),
                 parent_limits_verified=False, effective_capacity_verified=False,

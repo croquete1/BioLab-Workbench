@@ -1,12 +1,23 @@
 """Publicação explícita em ficheiro novo, sem truncar entradas ou resultados prévios."""
 import os
 from pathlib import Path
+import stat
 import tempfile
 
 if __package__:
     from .cli_exit import report_error, write_complete, write_output
 else:
     from cli_exit import report_error, write_complete, write_output
+
+
+def _check_file(path, original, links, size=None):
+    current = path.lstat()
+    if (not original.st_ino or not stat.S_ISREG(current.st_mode)
+            or getattr(current, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or not os.path.samestat(original, current)
+            or current.st_nlink != links
+            or (size is not None and current.st_size != size)):
+        raise OSError('Identidade, ligações ou tamanho do ficheiro não confirmados.')
 
 
 def publish_new(payload, destination):
@@ -32,24 +43,31 @@ def publish_new(payload, destination):
     else:
         raise FileExistsError('O destino já existe.')
     temporary = None
+    linked = False
     try:
         # Nome imprevisível criado exclusivamente na mesma pasta; nenhuma
         # escrita no destino final antes de validar e sincronizar os bytes.
         with tempfile.NamedTemporaryFile(mode='wb', prefix='.biolab-output-',
                                          suffix='.tmp', dir=destination.parent,
                                          delete=False) as stream:
+            original = os.fstat(stream.fileno())
             temporary = Path(stream.name)
             write_complete(stream, payload)
             os.fsync(stream.fileno())
         # Não usar replace/rename: poderiam sobrescrever uma entrada surgida
         # depois da verificação preliminar. A criação do link é exclusiva.
+        _check_file(temporary, original, 1, len(payload))
         os.link(temporary, destination)
+        _check_file(destination, original, 2, len(payload))
+        linked = True
     finally:
         if temporary is not None:
             # Remover apenas o temporário criado por esta invocação. Se a
             # limpeza falhar após a publicação, reportar falha, sem apagar o
             # destino completo que já pode estar a ser usado.
+            _check_file(temporary, original, 2 if linked else 1)
             temporary.unlink()
+    _check_file(destination, original, 1, len(payload))
 
 
 def publish(payload, destination=None):

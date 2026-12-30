@@ -122,6 +122,24 @@ class QueueVerifyTests(unittest.TestCase):
         self.assert_valid(compare(old, [job(2, 'queued', 0)]))
         self.assert_valid(compare(old, [job(1, 'queued', 0, 'different-key'), job(2, 'queued', 0)]))
 
+    def test_exhaustion_limits_direction_counts(self):
+        for before, after, inc, dec in (
+                ([M, 0], [M, 2], 2, 0),
+                ([0, M], [M, 2], 1, 0),
+                ([0, M, M, 1], [M, 2, M - 1, 1], 1, 1)):
+            for a, b, up, down in ((before, after, inc, dec), (after, before, dec, inc)):
+                def rows(values):
+                    return [job(i, 'queued' if i <= 2 else 'interrupted', value)
+                            for i, value in enumerate(values, 1)]
+                with self.subTest(a=a, b=b):
+                    valid = compare(rows(a), rows(b))
+                    self.assert_valid(valid)
+                    bad = dict(valid, attempts_increased=up, attempts_decreased=down,
+                               attempts_unchanged=len(a) - up - down)
+                    queue_aggregate_contract.validate_comparison_structure(bad)
+                    with self.assertRaises(ValueError):
+                        queue_verify.verify(encode(bad), 'comparison')
+
     def test_exhaustion_cannot_be_preserved_in_an_unreachable_state(self):
         def rows(values):
             return [job(index, state, attempts)

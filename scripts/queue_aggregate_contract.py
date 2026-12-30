@@ -212,14 +212,24 @@ def validate_exhaustion_consistency(comparison):
     # tarefa que possa compensar uma passagem pelo teto.
     old, new = comparison['previous'], comparison['current']
     matched = comparison['matched']
+    # Quem já estava no teto não pode subir. O inverso vale para descidas.
+    require(inc <= matched - old_min and dec <= matched - new_min)
+    # Grupos disjuntos com a mesma pertença exigem mudanças distintas.
+    # Separar a cabeça evita que uma troca de exaustão fique oculta no saldo.
+    changes = []
     # As descrições ordenam as tarefas por ID. Se todas as queued
     # correspondem entre si, nenhuma entrou, saiu ou trocou de identidade:
     # a cabeça é a mesma, mesmo que outros estados tenham mudado.
     queued_pairs = comparison['state_pairs']['queued']['queued']
     if queued_pairs and queued_pairs == old['counts']['queued'] == new['counts']['queued']:
         old_head, new_head = old['fifo_head_exhausted'], new['fifo_head_exhausted']
-        if old_head != new_head:
-            require(inc > 0 if new_head else dec > 0)
+        head = int(new_head) - int(old_head)
+        changes.extend((head, new['exhausted_queued'] - old['exhausted_queued'] - head))
+    interrupted = comparison['state_pairs']['interrupted']['interrupted']
+    if interrupted == old['counts']['interrupted'] == new['counts']['interrupted']:
+        changes.append(new['exhausted_interrupted'] - old['exhausted_interrupted'])
+    require(inc >= sum(max(0, delta) for delta in changes))
+    require(dec >= sum(max(0, -delta) for delta in changes))
     if (inc == dec == 0 and old['job_count'] - matched <= 1
             and new['job_count'] - matched <= 1
             and old['total_attempts'] == new['total_attempts']):
