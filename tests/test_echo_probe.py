@@ -94,6 +94,49 @@ class EchoProbeTests(unittest.TestCase):
             with self.assertRaises(limits.ObservationError):
                 WindowsTree.capture(captured, 10, 11, MagicMock())
 
+        # Na reabertura, os únicos dois membros esperados são o dono e
+        # a sonda fixa. O contador tem de chegar a zero antes de prosseguir.
+        from contextlib import contextmanager
+        from scripts import verify_local_delivery as delivery
+        for changed in (False, True):
+            with self.subTest(changed=changed):
+                process = MagicMock(returncode=delivery.REFUSED if changed else 0)
+                process.poll.return_value = process.returncode
+                process.communicate.return_value = (b"" if changed else b"REVIEWED", b"")
+                job = MagicMock()
+                job.passive_counts.side_effect = [(2, 1), (2, 0), (2, 0)]
+                reopening = delivery_tree.GuardedOwner(process, job)
+                site = MagicMock(folder=Path("folder"), storage=Path("storage"))
+                @contextmanager
+                def observe_reopening(*_):
+                    yield reopening
+                    reopening.empty()
+                with patch.object(delivery, "observe", side_effect=observe_reopening), \
+                        patch.object(delivery_tree.time, "monotonic", side_effect=[0, 0.1, 0.2]), \
+                        patch.object(delivery_tree.time, "sleep"):
+                    delivery._open(Path("binary"), site, b"pair", changed=changed)
+                self.assertEqual(job.passive_counts.call_count, 3)
+                for counts, ticks in (
+                    ([(2, 1), (3, 0)], [0, 0.1, 0.2]),
+                    ([(2, 1), (2, 2)], [0, 0.1, 0.2]),
+                    ([(2, 1), (2, 1)], [0, 0.1, 2]),
+                    ([(2, 1), (2, 0)], [0, 0.1, 2]),
+                    ([(3, 0)], [0, 0.1]),
+                    ([(1, 0)], [0, 0.1]),
+                ):
+                    job.passive_counts.side_effect = counts
+                    with self.subTest(counts=counts), \
+                            patch.object(delivery, "observe", side_effect=observe_reopening), \
+                            patch.object(delivery_tree.time, "monotonic", side_effect=ticks), \
+                            patch.object(delivery_tree.time, "sleep"), self.assertRaises(limits.ObservationError):
+                        delivery._open(Path("binary"), site, b"pair", changed=changed)
+                job.passive_counts.reset_mock()
+                process.communicate.return_value = (b"incorrect", b"")
+                with patch.object(delivery, "observe", side_effect=observe_reopening), \
+                        self.assertRaises(limits.ObservationError):
+                    delivery._open(Path("binary"), site, b"pair", changed=changed)
+                job.passive_counts.assert_not_called()
+
     def test_profile_owner_failure_never_receives_release_before_readiness(self):
         from unittest.mock import MagicMock
         from tests.fixtures import echo_profile as profile
@@ -355,6 +398,39 @@ class EchoProbeTests(unittest.TestCase):
                         with self.subTest(profile=profile, field=name), self.assertRaises(ValueError):
                             evidence.check(*args)
                         path.write_bytes(saved)
+
+                # Duas pastas distintas não bastam quando partilham um
+                # ficheiro físico. Cada canal deve ter a identidade própria.
+                for source, target in ((windows, linux), (linux, windows)):
+                    for name in ("commit", "exit", "stderr"):
+                        original = target / name
+                        preserved = target / (name + ".preserved")
+                        original.rename(preserved)
+                        try:
+                            os.link(source / name, original)
+                            with self.subTest(profile=profile, alias=target.name, name=name), \
+                                    self.assertRaises(ValueError):
+                                evidence.check(*args)
+                        finally:
+                            if original.exists():
+                                original.unlink()
+                            preserved.rename(original)
+
+                # Simular uma troca do objeto aberto enquanto o nome original
+                # já voltou ao lugar. Os bytes e as leituras do caminho coincidem.
+                original_open = Path.open
+                for folder in (windows, linux):
+                    for name in evidence.LIMITS:
+                        target = folder / name
+                        alternate = Path(parent) / "alternate"
+                        alternate.write_bytes(target.read_bytes())
+                        self.assertFalse(target.samefile(alternate))
+                        def open_alternate(path, *a, **kw):
+                            return original_open(alternate if path == target else path, *a, **kw)
+                        with self.subTest(profile=profile, opened=folder.name, name=name), \
+                                patch.object(Path, "open", new=open_alternate), self.assertRaises(ValueError):
+                            evidence.check(*args)
+                self.assertEqual(evidence.check(*args), result)
 
             for invocation in (["-m", "scripts.check_delivery_evidence"], ["scripts/check_delivery_evidence.py"]):
                 command = [sys.executable, "-B", "-X", "utf8", *invocation, *args]

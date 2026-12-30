@@ -187,6 +187,7 @@ def _open(binary: Path, site: Site, pair: bytes, *, changed: bool) -> None:
         result = owner.process.communicate(b"R" + pair, timeout=guard.CONTROL_SECONDS)
         require(owner.process.returncode == (REFUSED if changed else 0))
         require(result == (b"" if changed else b"REVIEWED", b""))
+        owner.confirm_reopening()
 
 
 def _verify(binaries: dict[str, Path], site: Site, case: Case, *, release: bool) -> None:
