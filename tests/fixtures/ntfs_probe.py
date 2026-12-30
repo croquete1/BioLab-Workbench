@@ -41,7 +41,8 @@ class _Information(ctypes.Structure):
 def _space(info: _Information) -> tuple[int, int, int]:
     cluster = info.sectors * info.bytes_per_sector
     total, free = info.total * cluster, info.free * cluster
-    if not (512 <= cluster <= SIZE and SIZE % cluster == 0
+    if not (info.bytes_per_sector >= 512
+            and 512 <= cluster <= SIZE and SIZE % cluster == 0
             and CAPACITY < total <= MAX_VOLUME and 0 <= free <= min(total, CAPACITY + SIZE)
             and info.free == info.caller_free and info.total == info.caller_total
             and not (info.pool_unavailable or info.caller_pool_unavailable or info.pool)):
@@ -208,3 +209,9 @@ def prepared(letter: str) -> Iterator[Volume]:
             files._check(kernel.CloseHandle(handle))
             files._closed(path)
         require(not os.listdir(folder))
+        # Com CAPACITY só consultamos o volume e a pasta, sem usar o
+        # identificador já fechado da escrita adicional.
+        try:
+            volume.check(expected_free=CAPACITY)
+        except Unavailable as error:
+            raise ObservationError("volume observation lost after cleanup") from error

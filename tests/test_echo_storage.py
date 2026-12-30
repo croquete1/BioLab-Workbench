@@ -38,11 +38,17 @@ class EchoStorageTests(unittest.TestCase):
         from tests.fixtures import extent_windows as files, ntfs_probe as probe
 
         candidate = probe._Candidate(Path("fixture"), "native", 32 * 1024 * 1024, 4096, (42, 71))
-        for stage in ("initial", "running", "final", "success"):
+        for stage in ("initial", "running", "final", "closed", "success"):
             kernel = Mock()
             kernel.CreateFileW.return_value = 123
             error = probe.Unavailable("counters unavailable")
-            checks = [error if stage == "initial" else None, error if stage == "final" else None]
+
+            def check(*, expected_free):
+                self.assertEqual(expected_free, CAPACITY)
+                phase = "closed" if closed.called else ("final" if started else "initial")
+                if phase == stage:
+                    raise error
+
             started = False
             with (self.subTest(stage=stage),
                   patch.object(probe, "_candidate", return_value=nullcontext(candidate)),
@@ -50,7 +56,7 @@ class EchoStorageTests(unittest.TestCase):
                   patch.object(files, "_api", return_value=kernel),
                   patch.object(probe.os, "get_handle_inheritable", create=True, return_value=False),
                   patch.object(files, "_verify"), patch.object(files, "_closed") as closed,
-                  patch.object(probe.Volume, "check", side_effect=checks)):
+                  patch.object(probe.Volume, "check", side_effect=check) as observe):
                 try:
                     with probe.prepared("X"):
                         started = True
@@ -64,6 +70,9 @@ class EchoStorageTests(unittest.TestCase):
                 self.assertEqual(started, stage != "initial")
                 kernel.CloseHandle.assert_called_once_with(123)
                 closed.assert_called_once()
+                self.assertEqual(observe.call_count, {
+                    "initial": 1, "running": 1, "final": 2, "closed": 3, "success": 3,
+                }[stage])
 
     def test_ntfs_held_requires_one_released_extent_on_the_original_volume(self):
         from contextlib import nullcontext
@@ -361,6 +370,7 @@ class EchoStorageTests(unittest.TestCase):
             dict(total=65536, caller_total=65536), dict(free=529, caller_free=529),
             dict(pool=1), dict(pool_unavailable=1), dict(caller_pool_unavailable=1),
             dict(sectors=0), dict(sectors=7), dict(bytes_per_sector=0),
+            dict(sectors=16, bytes_per_sector=256), dict(sectors=4096, bytes_per_sector=1),
         ):
             with self.subTest(change=change), self.assertRaises(probe.Unavailable):
                 probe._space(probe._Information(**(fields | change)))
