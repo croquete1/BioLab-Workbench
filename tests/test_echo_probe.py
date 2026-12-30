@@ -358,6 +358,56 @@ class EchoProbeTests(unittest.TestCase):
                     if stage != "start":
                         self.assertEqual((folder / "stdout").read_bytes(), b"partial")
 
+        from scripts import check_delivery_evidence as evidence
+        sha = "ab" * 20
+        for platform, quota, process in (("win32", "aplicação-Windows", "Job=0"),
+                                         ("linux", "reservas", "waitpid=ECHILD")):
+            stages = [(name, "before") for name in ("stdout", "stderr", "exit")]
+            stages += [(name, "after") for name in ("stdout", "stderr", "exit", "commit")]
+            for name, stage in stages:
+                with self.subTest(platform=platform, replacement=name, stage=stage), \
+                        tempfile.TemporaryDirectory() as parent:
+                    root = Path(parent).resolve()
+                    target = root / "build"
+                    target.mkdir()
+                    folder = root / "result"
+                    data = "".join(f"F02 integração {case} {quota}=2097152 {process} reabertura=ok\n"
+                                   for case in evidence.CASES).encode()
+                    def run(command, **options):
+                        options["stdout"].write(data)
+                        return subprocess.CompletedProcess(command, 0)
+                    def replace():
+                        original = folder / name
+                        preserved = root / (name + ".original")
+                        original.rename(preserved)
+                        original.write_bytes(preserved.read_bytes())
+                        self.assertFalse(original.samefile(preserved))
+                    verify = capture._verify
+                    def verify_then_replace(*args):
+                        result = verify(*args)
+                        if stage == "before":
+                            replace()
+                        return result
+                    snapshot = evidence._snapshot
+                    def snapshot_then_replace(path):
+                        if stage == "after":
+                            replace()
+                        return snapshot(path)
+                    with (patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}, clear=True),
+                          patch.object(capture.sys, "platform", platform),
+                          patch.object(capture, "_checkout"),
+                          patch.object(capture.subprocess, "run", side_effect=run),
+                          patch.object(capture, "_verify", side_effect=verify_then_replace),
+                          patch.object(evidence, "_snapshot", side_effect=snapshot_then_replace),
+                          self.assertRaises(ValueError)):
+                        capture.capture(sha, folder)
+                    if stage == "before":
+                        self.assertFalse((folder / "commit").exists())
+                    else:
+                        # Não remover por nome um marcador cuja identidade é
+                        # incerta. A recolha falhou; os registos ficam para revisão.
+                        self.assertTrue((folder / "commit").exists())
+
     def test_delivery_evidence_requires_same_commit_and_complete_pair(self):
         import json
         from scripts import check_delivery_evidence as evidence, verify_local_delivery as delivery
