@@ -22,6 +22,15 @@ WRITE_THROUGH = 0x80000000
 ROOT = "BioLab-F02"
 
 
+class SpaceMismatch(ObservationError):
+    """Contadores do volume de ensaio, sem caminhos ou dados externos."""
+
+    def __init__(self, expected: int, observed: int):
+        super().__init__("unexpected free space")
+        self.expected = expected
+        self.observed = observed
+
+
 class Unavailable(ObservationError):
     """O ambiente não fornece o volume pedido."""
 
@@ -118,15 +127,12 @@ class Volume:
             total, free, cluster = _query(self.native)
             require((total, cluster) == (self.total, self.cluster))
             require(expected_free in (0, SIZE, CAPACITY))
+            if expected_free in (0, SIZE) and free != expected_free:
+                raise SpaceMismatch(expected_free, free)
             if expected_free == 0:
-                require(free == 0)
                 _overflow(files._api(), self.extra, cluster)
                 require(_query(self.native) == (total, 0, cluster))
-            elif expected_free == SIZE:
-                # Só a extensão do supervisor foi libertada. Os 31 objetos
-                # do dono da fila continuam no mesmo volume.
-                require(free == SIZE)
-            elif free < CAPACITY:
+            elif expected_free == CAPACITY and free < CAPACITY:
                 raise Unavailable("insufficient free storage")
             with volume_windows.directory(self.folder) as current:
                 require(current == site)
@@ -173,6 +179,9 @@ def _candidate(letter: str) -> Iterator[_Candidate]:
             stage = "capacidade e espaço livre"
             total, free, cluster = _query(native)
             require(free >= CAPACITY)
+            stage = "permissões de criação na pasta de ensaio"
+            with volume_windows.directory(folder, check_creation=True) as writable:
+                require(writable == site)
         except (OSError, RuntimeError) as error:
             blocked = Unavailable("dedicated volume unavailable")
             blocked.stage = stage

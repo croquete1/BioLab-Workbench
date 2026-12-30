@@ -19,7 +19,7 @@ from scripts.hardware_summary import reject_constant, unique_object
 from tests.fixtures import echo_limits as limits, echo_suite_guard as guard, process_tree
 from tests.fixtures.delivery_space import Site, area, retain, snapshot
 from tests.fixtures.delivery_tree import JobCountMismatch, WITNESS_LOST, lose_controller, observe, require_refusal
-from tests.fixtures.ntfs_probe import Unavailable, check_preparation, prepared
+from tests.fixtures.ntfs_probe import SpaceMismatch, Unavailable, check_preparation, prepared
 from tests.fixtures.echo_limits import require
 from tests.fixtures.echo_probe import CANCELLED, OWNER_LOST, REFUSED, require_descriptor
 from tests.fixtures.echo_storage import CAPACITY, MAX_SLOTS, SIZE
@@ -249,6 +249,10 @@ def _diagnostic(error: Exception) -> str:
         trace = trace.tb_next
     category = "timeout" if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) else (
         "io" if isinstance(error, OSError) else "check")
+    if isinstance(error, SpaceMismatch):
+        category = f"ntfs expected:{error.expected} free:{error.observed}"
+    if isinstance(error, OSError) and type(getattr(error, "winerror", None)) is int:
+        category += f" win32:{error.winerror}"
     if isinstance(error, BuildFailure):
         category = f"cargo:{error.code} {error.category}"
     if isinstance(error, JobCountMismatch):
@@ -320,9 +324,11 @@ if __name__ == "__main__":
         del sys.argv[1]
     try:
         exit_cli(main())
-    except Unavailable:
-        exit_cli(report_error("BLOCKED_ENVIRONMENT · Falta o volume NTFS descartável preparado.", 3))
+    except Unavailable as error:
+        exit_cli(report_error(f"BLOCKED_ENVIRONMENT · NTFS · {error.stage}", 3))
     except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         if diagnostic:
             write_complete(sys.stdout, _diagnostic(error))
+        elif "--prove-ntfs" in sys.argv[1:]:
+            write_complete(sys.stderr, _diagnostic(error))
         exit_cli(report_error("F02 sem confirmação da entrega, da quota ou da saída da árvore.", 1))

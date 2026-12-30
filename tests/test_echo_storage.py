@@ -131,6 +131,8 @@ class EchoStorageTests(unittest.TestCase):
         paths = (Path.cwd(),) * 5
         for alias in (None, *range(len(paths))):
             dirs = [root, site, *(site if i == alias else other for i in range(len(paths)))]
+            if alias is None:
+                dirs.append(site)
             with (self.subTest(alias=alias), patch.object(probe, "_drive", return_value=Path.cwd()),
                   patch.object(probe, "_ordinary", return_value=paths),
                   patch.object(extent_windows, "_api", return_value=kernel),
@@ -146,6 +148,20 @@ class EchoStorageTests(unittest.TestCase):
                     self.assertEqual(blocked.exception.stage, "separação das unidades de uso corrente")
                     query.assert_not_called()
                 kernel.CreateFileW.assert_not_called()
+
+        for failure in (PermissionError("private"), nullcontext(site._replace(index=99))):
+            opened = [nullcontext(item) for item in (root, site, *([other] * len(paths)))]
+            with (patch.object(probe, "_drive", return_value=Path.cwd()),
+                  patch.object(probe, "_ordinary", return_value=paths),
+                  patch.object(extent_windows, "_api", return_value=kernel),
+                  patch.object(volume_windows, "directory", side_effect=[*opened, failure]) as directory,
+                  patch.object(probe.os, "listdir", return_value=[]),
+                  patch.object(probe, "_query", return_value=(32 * 1024 * 1024, CAPACITY, 4096)),
+                  self.assertRaises(probe.Unavailable) as blocked):
+                probe.check_preparation("X")
+            self.assertEqual(blocked.exception.stage, "permissões de criação na pasta de ensaio")
+            directory.assert_called_with(Path.cwd() / probe.ROOT, check_creation=True)
+            kernel.CreateFileW.assert_not_called()
 
     def test_ntfs_preflight_never_runs_the_proof(self):
         from io import StringIO

@@ -198,7 +198,11 @@ class EchoProbeTests(unittest.TestCase):
     def test_delivery_diagnostic_identifies_stage_without_external_text(self):
         from scripts import verify_local_delivery as delivery
 
+        denied = PermissionError("PRIVATE")
+        denied.winerror = 5
         for error, kind in [(PermissionError("PRIVATE"), "io"),
+                            (denied, "io win32:5"),
+                            (delivery.SpaceMismatch(0, 36864), "ntfs expected:0 free:36864"),
                             (subprocess.TimeoutExpired("PRIVATE", 1), "timeout"),
                             (limits.ObservationError("PRIVATE"), "check")]:
             with self.subTest(kind=kind), patch.object(delivery, "_json", side_effect=error):

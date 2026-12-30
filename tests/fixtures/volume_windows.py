@@ -58,11 +58,16 @@ def _api():
 
 
 @contextmanager
-def directory(root: Path) -> Iterator[Directory]:
+def directory(root: Path, *, check_creation: bool = False) -> Iterator[Directory]:
     require(root.is_absolute() and not root.drive.startswith(("\\", "/")))
     kernel = _api()
+    access = files.FILE_READ_ATTRIBUTES
+    if check_creation:
+        # FILE_ADD_FILE e FILE_ADD_SUBDIRECTORY no diretório já existente.
+        # OPEN_EXISTING não cria objetos nem altera as permissões.
+        access |= 0x0002 | 0x0004
     handle = kernel.CreateFileW(
-        str(root), files.FILE_READ_ATTRIBUTES, SHARE_READ_WRITE, None, OPEN_EXISTING,
+        str(root), access, SHARE_READ_WRITE, None, OPEN_EXISTING,
         files.OPEN_REPARSE_POINT | BACKUP_SEMANTICS, None,
     )
     if not handle or handle == w.HANDLE(-1).value:
