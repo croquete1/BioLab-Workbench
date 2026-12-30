@@ -202,19 +202,22 @@ def _failure_code(error: Exception) -> int:
     if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
         return 54
     trace = error.__traceback__
-    stage = 59
+    # A primeira etapa reconhecida identifica a operação. O mesmo auxiliar
+    # de extensão também verifica handles de volume e de Job.
+    stages = {
+        "tests.fixtures.volume_windows": 55,
+        "tests.fixtures.extent_windows": 56,
+        "tests.fixtures.echo_storage": 56,
+        "tests.fixtures.echo_windows": 57,
+        "tests.fixtures.echo_profile": 57,
+        "tests.fixtures.echo_job": 58,
+    }
     while trace is not None:
         module = trace.tb_frame.f_globals.get("__name__")
-        stage = {
-            "tests.fixtures.volume_windows": 55,
-            "tests.fixtures.extent_windows": 56,
-            "tests.fixtures.echo_storage": 56,
-            "tests.fixtures.echo_windows": 57,
-            "tests.fixtures.echo_profile": 57,
-            "tests.fixtures.echo_job": 58,
-        }.get(module, stage)
+        if module in stages:
+            return stages[module]
         trace = trace.tb_next
-    return stage
+    return 59
 
 
 class StartupRefusal(limits.ObservationError):

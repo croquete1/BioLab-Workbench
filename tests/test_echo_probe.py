@@ -228,6 +228,19 @@ class EchoProbeTests(unittest.TestCase):
             with self.assertRaises(limits.ObservationError):
                 echo_loss._initial_notice(child, "deliver-shared", 1)
             child.wait.assert_not_called()
+        if sys.platform == "win32":
+            # Sem o Job original, recusar no volume antes de reservar espaço.
+            frame = FRAME.replace(b"payload_bytes\t3\n---\n\x00\xff\n",
+                                  b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256)
+            with tempfile.TemporaryDirectory() as folder:
+                result = subprocess.run(
+                    [sys.executable, "-I", "-S", "-B", probe.__file__, "deliver-integrated"],
+                    input=len(frame).to_bytes(4, "big") + frame, cwd=folder,
+                    env={key: os.environ[key] for key in ("WINDIR", "SystemRoot")},
+                    capture_output=True, timeout=15,
+                )
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (55, b"", b""))
+                self.assertEqual(os.listdir(folder), [])
         for code in (-1, 0, 24, 30, 40, 49):
             self.assertEqual(delivery._owner_status(code), f" owner:{code}")
 
