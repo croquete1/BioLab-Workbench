@@ -23,7 +23,13 @@ def publish_new(payload, destination):
         raise ValueError('Destino inválido.')
     # Não resolver o último componente (pode ser um symlink existente).
     # A publicação exclusiva abaixo também recusa symlinks pendentes.
-    if os.path.lexists(destination):
+    # Só a ausência confirmada permite preparar a publicação. lexists
+    # também devolve False para certos erros de acesso e de leitura.
+    try:
+        destination.lstat()
+    except FileNotFoundError:
+        pass
+    else:
         raise FileExistsError('O destino já existe.')
     temporary = None
     try:

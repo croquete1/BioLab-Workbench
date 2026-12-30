@@ -132,6 +132,9 @@ impl Queue {
         if result.is_ok() || uncertain {
             for owner in &mut owners {
                 owner.guard.workspace.defer_cleanup();
+                if self.is_tracked() {
+                    self.note_live_area(&owner.guard.running, &owner.lifetime);
+                }
             }
         }
         match result {

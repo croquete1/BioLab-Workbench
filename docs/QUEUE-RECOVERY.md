@@ -166,6 +166,10 @@ Cada página mostra até 128 tentativas com mudança de estado ou do passo de in
 
 ### Perda de todas as guardas de áreas com nome
 
+**Suspensão de arranques.** Na fila registada, cada tentativa iniciada conserva um sinal de vida privado na sua guarda. A fila retém apenas uma referência fraca por tarefa e o número da tentativa. Antes de preparar novas áreas, recusa o lote inteiro com `CustodyRequired` se alguma associação pendente não tiver esse sinal na abertura atual. A verificação é pontual e não prova a saída de processos. A fila simples e as saídas transitórias mantêm os respetivos contratos.
+
+Uma reabertura começa sem sinais. As guardas originais sobreviventes continuam a poder reconciliar as suas próprias tentativas com novas observações. Mesmo um trabalho já recolocado na fila aguarda a libertação das restantes associações herdadas. Sem a guarda original, a associação permanece registada e o arranque continua suspenso após cancelamento e reabertura. Não há migração do TSV, adoção de pastas ou alteração das saídas. Versões anteriores do programa não aplicam esta suspensão.
+
 **Objetivo.** Deixar de repetir uma entrega incerta e documentar o destino de cada tentativa. Conservar todas as associações, mesmo quando há um cancelamento terminal. Nenhum passo deste procedimento autoriza remover, mover ou reutilizar áreas. Para novas saídas descartáveis escolha à partida a [fila transitória](QUEUE.md#escritas-transitórias-após-perda-do-dono).
 
 1. Suspenda as novas entregas na fila afetada. Preserve a pasta da fila, o bloqueio, a raiz e as capturas na localização original. Confirme à parte o estado do supervisor e da árvore de processos. A ausência de uma pasta ou de um PID não prova a saída. Se não puder garantir armazenamento estável, não grave decisões.

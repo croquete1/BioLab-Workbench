@@ -114,6 +114,7 @@ impl fmt::Debug for ReleasedAttempt {
 pub struct CustodiedAttempt {
     guard: GuardedAttempt,
     opening: Arc<()>,
+    lifetime: Arc<()>,
 }
 
 #[must_use = "confirmar novamente a árvore nesta abertura da fila"]
@@ -433,6 +434,7 @@ impl Queue {
             owners.push(CustodiedAttempt {
                 guard: GuardedAttempt::prepare(self, job, root, plan)?,
                 opening: Arc::clone(self.opening()),
+                lifetime: Arc::new(()),
             });
         }
         for owner in &owners {

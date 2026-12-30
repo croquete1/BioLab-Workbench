@@ -354,6 +354,8 @@ impl From<io::Error> for QueueError {
 pub struct Queue {
     path: PathBuf,
     storage: Storage,
+    // Só a guarda desta abertura mantém vivo o sinal. Nunca o serializar.
+    live_areas: HashMap<u64, (u32, std::sync::Weak<()>)>,
     // A alocação sobrevive só enquanto houver observações desta abertura.
     // Nem reabrir o mesmo TSV permite reaproveitar uma confirmação anterior.
     opening: Arc<()>,
@@ -589,6 +591,7 @@ impl Queue {
             path,
             storage,
             opening: Arc::new(()),
+            live_areas: HashMap::new(),
             jobs,
             keys,
             queued,

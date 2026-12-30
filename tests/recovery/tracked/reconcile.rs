@@ -27,6 +27,11 @@ fn reconcile(
 
 #[test]
 fn mixed_settlement_retries_in_fifo_discards_partial_output_and_keeps_lost_areas() {
+    mixed_settlement(true);
+    mixed_settlement(false);
+}
+
+fn mixed_settlement(lose_last: bool) {
     let (f, mut queue) = Fixture::new();
     queue
         .submit_batch(&[("d", "fixture"), ("e", "fixture"), ("f", "fixture")])
@@ -50,7 +55,10 @@ fn mixed_settlement_retries_in_fifo_discards_partial_output_and_keeps_lost_areas
     }
     queue.succeed(4).unwrap();
     queue.fail(5).unwrap();
-    drop(owners.pop().unwrap());
+    let mut last = owners.pop();
+    if lose_last {
+        drop(last.take());
+    }
     drop(queue);
     let mut queue = Queue::open_tracked(&f.path).unwrap();
     let [a, b, c, d, e] = owners.as_mut_slice() else {
@@ -76,6 +84,22 @@ fn mixed_settlement_retries_in_fifo_discards_partial_output_and_keeps_lost_areas
         .unwrap();
     assert!(paths[..5].iter().all(|path| !path.try_exists().unwrap()));
     assert_eq!(fs::read(paths[5].join("out/item")).unwrap(), [5]);
+    if let Some(mut owner) = last {
+        queue
+            .finish_custodied(vec![(owner.terminal(&queue).unwrap(), EMPTY)])
+            .unwrap();
+        assert_eq!(f.snapshot().binding_count(), 0);
+        assert!(f.folders().is_empty());
+        drop(queue);
+        let mut reopened = Queue::open_tracked(&f.path).unwrap();
+        let retries = [1, 3].map(|id| (reopened.get(id).unwrap().clone(), plan()));
+        let _next = reopened
+            .start_custodied_batch(&f.areas, retries.into())
+            .unwrap();
+        assert_eq!(reopened.get(1).unwrap().attempts, 2);
+        assert_eq!(reopened.get(3).unwrap().attempts, 2);
+        return;
+    }
     assert_eq!(f.snapshot().binding_count(), 1);
     assert_eq!(f.folders(), &paths[5..]);
     drop(queue);
@@ -98,15 +122,19 @@ fn mixed_settlement_retries_in_fifo_discards_partial_output_and_keeps_lost_areas
     );
     assert!(reopened.jobs().iter().all(|job| job.attempts == 1));
     let retries = [1, 3].map(|id| (reopened.get(id).unwrap().clone(), plan()));
-    let _next = reopened
-        .start_custodied_batch(&f.areas, retries.into())
-        .unwrap();
+    let before = f.bytes();
+    assert!(matches!(
+        reopened.start_custodied_batch(&f.areas, retries.into()),
+        Err(ReleaseError::Queue(QueueError::CustodyRequired))
+    ));
+    assert_eq!(f.bytes(), before);
+    assert_eq!(f.folders(), &paths[5..]);
     assert_eq!(
         (
             reopened.get(1).unwrap().attempts,
             reopened.get(3).unwrap().attempts
         ),
-        (2, 2)
+        (1, 1)
     );
     assert!(a.recovery(&reopened).is_err());
     assert!(b.terminal(&reopened).is_err());

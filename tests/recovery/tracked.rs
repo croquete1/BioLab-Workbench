@@ -282,6 +282,19 @@ fn reviewed_cancellation_rejects_stale_or_mixed_selections_and_preserves_every_a
     let owners = fixture.pair(&mut queue);
     let running = fixture.snapshot();
     drop(owners);
+    let third = queue.get(3).unwrap().clone();
+    let before_loss = fixture.bytes();
+    let denied = queue
+        .start_retaining_custody(&fixture.areas, vec![(third.clone(), plan())])
+        .err()
+        .unwrap();
+    assert!(matches!(
+        denied.cause(),
+        ReleaseError::Queue(QueueError::CustodyRequired)
+    ));
+    assert_eq!(denied.retained_count(), 0);
+    assert_eq!(fixture.bytes(), before_loss);
+    assert_eq!(fixture.folders().len(), 2);
     drop(queue);
     let mut queue = Queue::open_tracked(&fixture.path).unwrap();
     let snapshot = fixture.snapshot();
@@ -304,14 +317,13 @@ fn reviewed_cancellation_rejects_stale_or_mixed_selections_and_preserves_every_a
     assert_eq!(queue.get(1).unwrap().state, State::Interrupted);
     let current = fixture.snapshot();
     queue.cancel_reviewed(&current, &[1]).unwrap();
-    let third = queue.get(3).unwrap().clone();
-    let mut owner = queue
-        .start_custodied(&third, &fixture.areas, plan())
-        .unwrap();
-    queue.fail(3).unwrap();
-    queue
-        .finish_custodied(vec![(owner.terminal(&queue).unwrap(), EMPTY)])
-        .unwrap();
+    let cancelled = fixture.bytes();
+    assert!(matches!(
+        queue.start_custodied(&third, &fixture.areas, plan()),
+        Err(ReleaseError::Queue(QueueError::CustodyRequired))
+    ));
+    assert_eq!(fixture.bytes(), cancelled);
+    assert_eq!(queue.get(3).unwrap().attempts, 0);
     drop(queue);
     let queue = Queue::open_tracked(&fixture.path).unwrap();
     let report = queue.inspect_areas(&fixture.areas).unwrap();

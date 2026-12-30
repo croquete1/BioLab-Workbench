@@ -342,6 +342,11 @@ impl Queue {
         }
     }
 
+    pub(crate) fn note_live_area(&mut self, job: &Job, token: &std::sync::Arc<()>) {
+        self.live_areas
+            .insert(job.id, (job.attempts, std::sync::Arc::downgrade(token)));
+    }
+
     pub(crate) fn check_prefix<'a>(
         &self,
         expected: impl ExactSizeIterator<Item = &'a Job>,
@@ -349,6 +354,19 @@ impl Queue {
         self.ensure_writable()?;
         if expected.len() > MAX_JOBS {
             return Err(QueueError::Full);
+        }
+        // Uma associação herdada ou sem guarda suspende novos arranques
+        // nesta raiz. Um cancelamento não é uma libertação. A presença do
+        // sinal também não dá permissão para limpar nem prova a saída.
+        if expected.len() != 0
+            && self.tracking().is_some_and(|tracking| {
+                tracking.areas.iter().any(|(id, binding)| {
+                    !matches!(self.live_areas.get(id), Some((attempt, token))
+                    if *attempt == binding.attempt && token.strong_count() != 0)
+                })
+            })
+        {
+            return Err(QueueError::CustodyRequired);
         }
         let mut queued = self.queued.iter();
         for job in expected {

@@ -20,14 +20,26 @@ def encoded(data):
 class A2PublicationTests(unittest.TestCase):
     def exercise(self, module, arguments, formats, sources, directory, *, stdin=None):
         for direct in (False, True):
-            prefix = ([sys.executable, str(ROOT / 'scripts' / (module + '.py'))]
-                      if direct else [sys.executable, '-m', 'scripts.' + module])
+            prefix = [sys.executable, '-X', 'faulthandler']
+            prefix += ([str(ROOT / 'scripts' / (module + '.py'))]
+                       if direct else ['-m', 'scripts.' + module])
             for fmt in formats:
                 with self.subTest(module=module, direct=direct, fmt=fmt):
                     cmd = prefix + arguments + ['--format', fmt]
                     def run(*extra):
-                        return subprocess.run(cmd + list(extra), cwd=ROOT, input=stdin,
-                                              capture_output=True, timeout=30)
+                        result = subprocess.run(cmd + list(extra), cwd=ROOT, input=stdin,
+                                                capture_output=True, timeout=30)
+                        if result.returncode not in (0, 1, 2):
+                            # Só indicar a etapa e a linha de código própria,
+                            # nunca argumentos, caminhos locais ou dados A2.
+                            import re
+                            frames = re.findall(rb'[/\\]([a-zA-Z0-9_]+\.py)", line ([0-9]+)',
+                                                result.stderr[:8192])
+                            trace = ' '.join((file + b':' + line).decode('ascii')
+                                             for file, line in frames[:6])
+                            self.fail(f'Python {sys.version.split()[0]} '
+                                      f'0x{result.returncode & 0xffffffff:08X} {trace}')
+                        return result
                     expected = run()
                     self.assertEqual((expected.returncode, expected.stderr), (0, b''))
                     target = directory / 'novo.bin'
@@ -36,11 +48,14 @@ class A2PublicationTests(unittest.TestCase):
                                      (0, b'', b''))
                     self.assertEqual(target.read_bytes(), expected.stdout)
                     result = run('--output', str(target))
-                    self.assertEqual((result.returncode, result.stdout), (1, b''))
+                    refusal = 'Destino existente; nenhum ficheiro substituído.\n'.encode()
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (1, b'', refusal))
                     self.assertEqual(target.read_bytes(), expected.stdout)
                     for path, data in sources.items():
                         result = run('--output', str(path))
-                        self.assertEqual((result.returncode, result.stdout), (1, b''))
+                        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                         (1, b'', refusal))
                         self.assertEqual(path.read_bytes(), data)
                     target.unlink()
                     self.assertEqual(list(directory.glob('.biolab-output-*')), [])

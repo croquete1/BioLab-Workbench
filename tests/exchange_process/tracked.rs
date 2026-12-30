@@ -80,18 +80,13 @@ fn supervisor_loss_keeps_the_orphan_and_only_a_fresh_observation_requeues_the_su
                 max_total_bytes: 0,
                 max_entries: 1,
             };
-            let mut retry = queue
-                .start_custodied(&job, &areas, OutputPlan::new(&[], quota).unwrap())
-                .unwrap();
-            assert_eq!(queue.get(1).unwrap().attempts, 2);
-            queue.succeed(1).unwrap();
-            // A segunda tentativa é apenas administrativa e não tem produtor.
-            queue
-                .finish_custodied(vec![(
-                    retry.terminal(&queue).unwrap(),
-                    ProcessCleanup::ConfirmedEmpty,
-                )])
-                .unwrap();
+            let recovered = fs::read(&path).unwrap();
+            assert!(matches!(
+                queue.start_custodied(&job, &areas, OutputPlan::new(&[], quota).unwrap()),
+                Err(ReleaseError::Queue(QueueError::CustodyRequired))
+            ));
+            assert_eq!(queue.get(1).unwrap().attempts, 1);
+            assert_eq!(fs::read(&path).unwrap(), recovered);
         } else {
             assert!(matches!(
                 result,
