@@ -154,6 +154,8 @@ REQUIRED_TESTS = {
         'test_echo_probe.EchoProbeTests.test_loss_witness_confirms_only_after_the_partial_input_and_the_worker_exit',
         'test_echo_probe.EchoProbeTests.test_native_delivery_refuses_bad_control_before_releasing_the_remaining_input',
         'test_echo_probe.EchoProbeTests.test_native_delivery_stops_on_a_missing_decision_without_extending_the_deadline',
+        'test_echo_storage.EchoStorageTests.test_retained_publications_are_measured_after_replacement',
+        'test_echo_storage.EchoStorageTests.test_retained_allocation_changes_without_logical_growth',
         'test_echo_storage.EchoStorageTests.test_ntfs_area_checks_external_parent_before_creation_and_cleanup',
         'test_echo_storage.EchoStorageTests.test_storage_observations_require_original_trees',
         'test_echo_storage.EchoStorageTests.test_tmpfs_observations_preserve_external_tree',

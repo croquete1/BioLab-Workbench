@@ -428,28 +428,39 @@ class EchoStorageTests(unittest.TestCase):
                         replacement.replace(folder / name)
                 self.assertEqual(space.snapshot(folder).contents[:2], (b"ok", b"ok"))
 
-    @unittest.skipUnless(sys.platform == "win32", "Alocação NTFS")
     def test_retained_allocation_changes_without_logical_growth(self):
-        import msvcrt
-        from tests.fixtures import delivery_space as space, extent_windows as files
+        from tests.fixtures import delivery_space as space
 
         with tempfile.TemporaryDirectory() as parent:
             folder = Path(parent).resolve()
             for name, data in zip(space.RECORDS, (b"", b"b", b"biolab-queue-lock\t2\n"), strict=True):
                 (folder / name).write_bytes(data)
+            # Linux reserva os blocos de um ficheiro esparso sem deslocar o EOF.
+            if sys.platform == "linux":
+                with (folder / "state").open("r+b") as writer:
+                    writer.truncate(space.MAX_RECORD)
             original = space.snapshot(folder)
-            kernel = files._api()
+            self.assertLess(original.allocated[0], space.MAX_RECORD)
             measured = None
             with self.assertRaises(ObservationError), space.retain(folder, original):
                 for name in space.RECORDS[:2]:
                     (folder / name).rename(folder / ("old-" + name))
                     (folder / name).write_bytes(b"ok")
                 with (folder / "old-state").open("r+b") as writer:
-                    handle = msvcrt.get_osfhandle(writer.fileno())
-                    files._preallocate(kernel, handle, space.MAX_RECORD)
-                    measured = files.publication_size(kernel, handle)
-            self.assertEqual(measured, (0, space.MAX_RECORD))
-            self.assertEqual((folder / "old-state").read_bytes(), b"")
+                    if sys.platform == "linux":
+                        os.posix_fallocate(writer.fileno(), 0, space.MAX_RECORD)
+                        info = os.fstat(writer.fileno())
+                        measured = info.st_size, info.st_blocks * 512
+                    else:
+                        import msvcrt
+                        from tests.fixtures import extent_windows as files
+
+                        kernel = files._api()
+                        handle = msvcrt.get_osfhandle(writer.fileno())
+                        files._preallocate(kernel, handle, space.MAX_RECORD)
+                        measured = files.publication_size(kernel, handle)
+            self.assertEqual(measured, (len(original.contents[0]), space.MAX_RECORD))
+            self.assertEqual((folder / "old-state").read_bytes(), original.contents[0])
 
     def test_queue_confirmation_revoked_on_ambiguous_pair(self):
         from tests.fixtures import delivery_space as space
