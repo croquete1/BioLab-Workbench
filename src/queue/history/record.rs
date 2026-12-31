@@ -130,7 +130,7 @@ impl HistoryPlan {
     pub(crate) fn stage(&self) -> Result<PendingArchive<'_>, HistoryError> {
         self.check_input()?;
         let prepared = self.prepare()?;
-        let target = self.destination.stage()?;
+        let target = self.destination.stage(prepared.check_capacity()?)?;
         Ok(PendingArchive {
             plan: self,
             prepared,

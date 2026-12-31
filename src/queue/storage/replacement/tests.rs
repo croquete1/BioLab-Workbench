@@ -58,6 +58,7 @@ fn a_failed_strict_creation_cannot_be_reinterpreted_as_an_empty_legacy_queue() {
 
 #[test]
 fn recycled_objects_are_held_empty_until_a_distinct_publication_is_ready() {
+    crate::queue::publication_budget::check_contention();
     let home = TaskWorkspace::create(&std::env::temp_dir(), "recycled").unwrap();
     let path = home.path().join("queue");
     fs::write(&path, "original").unwrap();

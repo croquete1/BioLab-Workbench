@@ -17,6 +17,7 @@ struct Candidate<'a> {
     parent: FileId,
     _folder: ObjectReference,
     _file: ObjectReference,
+    _reservation: crate::queue::publication_budget::Reservation<'static>,
     // Só se pode remover o prefixo efetivamente escrito no objeto original.
     expected: Option<&'a [u8]>,
 }
@@ -100,6 +101,8 @@ fn stage<'a>(
     let folder = path.parent().ok_or(QueueError::DocumentChanged)?;
     let retained =
         ObjectReference::directory(folder, parent).map_err(|_| QueueError::DocumentChanged)?;
+    let reservation = crate::queue::publication_budget::reserve(bytes.len())
+        .ok_or(QueueError::PublicationCapacity)?;
     let (temporary, id, file) = acquire(path, create, available)?;
     let reference =
         ObjectReference::file(&temporary, id).map_err(|_| QueueError::DocumentChanged)?;
@@ -109,6 +112,7 @@ fn stage<'a>(
         parent,
         _folder: retained,
         _file: reference,
+        _reservation: reservation,
         expected: Some(bytes),
     };
     // O escritor exclusivo fecha antes da tentativa de remover um prefixo.

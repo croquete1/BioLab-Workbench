@@ -196,10 +196,15 @@ impl Destination {
         bytes: &[u8],
         limit: usize,
     ) -> Result<Input, HistoryError> {
-        self.stage()?.publish_bounded(bytes, limit)
+        self.stage(bytes.len())?.publish_bounded(bytes, limit)
     }
 
-    pub(super) fn stage(&self) -> Result<StagedFile<'_>, HistoryError> {
+    pub(super) fn stage(&self, bound: usize) -> Result<StagedFile<'_>, HistoryError> {
+        if bound > MAX_HISTORY_BYTES {
+            return Err(HistoryError::TooLarge);
+        }
+        let reservation = crate::queue::publication_budget::reserve(bound)
+            .ok_or(HistoryError::PublicationCapacity)?;
         self.check()?;
         let temp = self
             .path
@@ -212,6 +217,7 @@ impl Destination {
             file: Some(file),
             id,
             removed: false,
+            reservation,
         };
         staged.check()?;
         Ok(staged)
@@ -226,6 +232,7 @@ pub(super) struct StagedFile<'a> {
     file: Option<File>,
     id: FileId,
     removed: bool,
+    reservation: crate::queue::publication_budget::Reservation<'static>,
 }
 
 impl StagedFile<'_> {
@@ -259,7 +266,8 @@ impl StagedFile<'_> {
     }
 
     fn publish_bounded(mut self, bytes: &[u8], limit: usize) -> Result<Input, HistoryError> {
-        if bytes.len() > limit || limit > MAX_HISTORY_BYTES {
+        if bytes.len() > self.reservation.bound || bytes.len() > limit || limit > MAX_HISTORY_BYTES
+        {
             return Err(HistoryError::TooLarge);
         }
         self.check()?;
@@ -302,7 +310,7 @@ impl Drop for StagedFile<'_> {
 pub fn save_capture(path: &Path, bytes: &[u8]) -> Result<(), HistoryError> {
     let history = RecoveryHistory::parse(bytes)?;
     Destination::new(path, history.snapshot.tracking.root, ".tsv")?
-        .stage()?
+        .stage(bytes.len())?
         .publish(bytes)
 }
 
@@ -318,6 +326,6 @@ pub fn save_report(
         ".json"
     };
     Destination::new(path, history.snapshot.tracking.root, suffix)?
-        .stage()?
+        .stage(report.len())?
         .publish(report.as_bytes())
 }

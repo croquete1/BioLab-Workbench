@@ -32,6 +32,7 @@ use std::fmt;
 pub enum HistoryError {
     Format,
     TooLarge,
+    PublicationCapacity,
     InvalidSnapshot(usize),
     InvalidDecision(usize),
     DifferentRoot(usize),
@@ -74,6 +75,7 @@ impl fmt::Display for HistoryError {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Format => out.write_str("formato ou número de passos inválido"),
+            Self::PublicationCapacity => out.write_str("capacidade de publicação indisponível"),
             Self::TooLarge => out.write_str("histórico acima do limite"),
             Self::InvalidSnapshot(n) => write!(out, "fotografia {n} inválida"),
             Self::InvalidDecision(n) => write!(out, "seleção ou alteração inválida no passo {n}"),

@@ -9,6 +9,7 @@ mod change;
 mod diff;
 pub mod fixture;
 pub mod history;
+mod publication_budget;
 mod review;
 pub mod scratch;
 mod storage;
@@ -285,6 +286,7 @@ pub enum QueueError {
     /// Sidecar legado, incompleto ou não reconhecido: não o modificar automaticamente.
     LockNeedsReview,
     FileTooLarge,
+    PublicationCapacity,
     /// A substituição ocorreu, mas a sincronização posterior falhou.
     DurabilityUncertain(io::Error),
     /// A instância sofreu uma falha pós-substituição e tem de ser reaberta.
@@ -323,6 +325,7 @@ impl fmt::Display for QueueError {
             Self::LockNeedsReview => f.write_str(
                 "ficheiro .lock legado, em inicialização ou não reconhecido; confirmar o estado antes de qualquer migração",
             ),
+            Self::PublicationCapacity => f.write_str("capacidade de publicação indisponível"),
             Self::FileTooLarge => f.write_str("ficheiro da fila acima do limite"),
             Self::DurabilityUncertain(error) => write!(
                 f,
