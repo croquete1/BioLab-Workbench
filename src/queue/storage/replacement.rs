@@ -17,7 +17,7 @@ struct Candidate<'a> {
     parent: FileId,
     _folder: ObjectReference,
     _file: ObjectReference,
-    _reservation: crate::queue::publication_budget::Reservation<'static>,
+    reservation: crate::queue::publication_budget::Reservation<'static>,
     // Só se pode remover o prefixo efetivamente escrito no objeto original.
     expected: Option<&'a [u8]>,
 }
@@ -112,11 +112,15 @@ fn stage<'a>(
         parent,
         _folder: retained,
         _file: reference,
-        _reservation: reservation,
-        expected: Some(bytes),
+        reservation,
+        expected: Some(&[]),
     };
     // O escritor exclusivo fecha antes da tentativa de remover um prefixo.
     let mut writer = file;
+    if !candidate.reservation.permits(&writer, 0)? || writer.stream_position()? != 0 {
+        return Err(QueueError::DocumentChanged);
+    }
+    candidate.expected = Some(bytes);
     if let Err(error) = writer.write_all(bytes) {
         candidate.expected = writer
             .stream_position()
@@ -126,6 +130,9 @@ fn stage<'a>(
         return Err(error.into());
     }
     writer.sync_all()?;
+    if !candidate.reservation.permits(&writer, bytes.len())? {
+        return Err(QueueError::PublicationCapacity);
+    }
     candidate.check_parent()?;
     Ok((candidate, writer))
 }
@@ -155,6 +162,9 @@ pub(super) fn replace_available(
     prepare(id)?;
     candidate.check_parent()?;
     let original = verified_file(&candidate.path, id, bytes, bytes.len())?;
+    if !candidate.reservation.permits(&original, bytes.len())? {
+        return Err(QueueError::PublicationCapacity);
+    }
     drop(writer);
     fs::rename(&candidate.path, path)?;
     candidate.expected = None;

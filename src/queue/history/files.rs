@@ -6,11 +6,11 @@ use crate::queue::{
     sync_parent, MAX_TRACKED_BYTES,
 };
 use crate::workspace::{
-    create_exclusive, directory_id, file_id, handle_id, is_windows_reserved, unique_suffix,
-    ObjectReference,
+    create_exclusive, directory_id, handle_id, is_publication_pair, is_windows_reserved,
+    unique_suffix, ObjectReference,
 };
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Seek, Write};
 use std::path::{Path, PathBuf};
 
 use HistoryError::{DestinationChanged, FileUnavailable, InputChanged, PublishedUnconfirmed};
@@ -152,6 +152,24 @@ pub(in crate::queue) struct Destination {
 }
 
 impl Destination {
+    #[cfg(test)]
+    pub(in crate::queue) fn check_discard(folder: &Path) {
+        let root = folder.join("areas");
+        fs::create_dir(&root).unwrap();
+        let path = folder.join("archive.tsv");
+        let target = Self::new(&path, directory_id(&root).unwrap(), ".tsv").unwrap();
+        let empty = target.stage(4).unwrap();
+        let temp = empty.temp.clone();
+        drop(empty);
+        assert!(!temp.exists());
+        let mut altered = target.stage(4).unwrap();
+        let temp = altered.temp.clone();
+        altered.file.as_mut().unwrap().write_all(b"keep").unwrap();
+        drop(altered);
+        assert_eq!(fs::read(temp).unwrap(), b"keep");
+        assert!(!path.exists());
+    }
+
     pub(in crate::queue) fn new(
         path: &Path,
         root: FileId,
@@ -216,7 +234,6 @@ impl Destination {
             temp,
             file: Some(file),
             id,
-            removed: false,
             reservation,
         };
         staged.check()?;
@@ -231,7 +248,6 @@ pub(super) struct StagedFile<'a> {
     temp: PathBuf,
     file: Option<File>,
     id: FileId,
-    removed: bool,
     reservation: crate::queue::publication_budget::Reservation<'static>,
 }
 
@@ -244,21 +260,21 @@ impl StagedFile<'_> {
         Ok(())
     }
 
-    fn cleanup(&mut self) -> Result<(), HistoryError> {
-        drop(self.file.take());
-        if self.removed {
-            return Ok(());
-        }
+    fn remove_private(&self, bytes: &[u8]) -> Result<(), HistoryError> {
         if storage_parent(&self.temp, self.target.root).ok() != Some(self.target.parent) {
             return Err(DestinationChanged);
         }
-        let meta = fs::symlink_metadata(&self.temp).map_err(|_| FileUnavailable)?;
-        if !meta.is_file() || file_id(&self.temp, &meta).ok() != Some(self.id) {
+        let _original =
+            crate::queue::storage::verified_file(&self.temp, self.id, bytes, bytes.len())
+                .map_err(|_| DestinationChanged)?;
+        self.unlink()
+    }
+
+    fn unlink(&self) -> Result<(), HistoryError> {
+        if storage_parent(&self.temp, self.target.root).ok() != Some(self.target.parent) {
             return Err(DestinationChanged);
         }
-        fs::remove_file(&self.temp).map_err(|_| FileUnavailable)?;
-        self.removed = true;
-        Ok(())
+        fs::remove_file(&self.temp).map_err(|_| FileUnavailable)
     }
 
     pub(super) fn publish(self, bytes: &[u8]) -> Result<(), HistoryError> {
@@ -272,19 +288,60 @@ impl StagedFile<'_> {
         }
         self.check()?;
         let mut file = self.file.take().ok_or(FileUnavailable)?;
-        file.write_all(bytes)
-            .and_then(|_| file.sync_all())
-            .map_err(|_| FileUnavailable)?;
-        drop(file);
-        self.check()?;
-        fs::hard_link(&self.temp, &self.target.path).map_err(|error| {
-            if error.kind() == io::ErrorKind::AlreadyExists {
-                DestinationChanged
-            } else {
-                FileUnavailable
+        if !self
+            .reservation
+            .permits(&file, 0)
+            .map_err(|_| FileUnavailable)?
+            || file.stream_position().map_err(|_| FileUnavailable)? != 0
+        {
+            return Err(DestinationChanged);
+        }
+        if file.write_all(bytes).is_err() {
+            let prefix = file
+                .stream_position()
+                .ok()
+                .and_then(|n| usize::try_from(n).ok())
+                .and_then(|n| bytes.get(..n));
+            drop(file);
+            if let Some(prefix) = prefix {
+                let _ = self.remove_private(prefix);
             }
+            return Err(FileUnavailable);
+        }
+        let synced = file.sync_all();
+        drop(file);
+        let result = (|| {
+            synced.map_err(|_| FileUnavailable)?;
+            self.check()?;
+            let original =
+                crate::queue::storage::verified_file(&self.temp, self.id, bytes, bytes.len())
+                    .map_err(|_| DestinationChanged)?;
+            if !self
+                .reservation
+                .permits(&original, bytes.len())
+                .map_err(|_| FileUnavailable)?
+            {
+                return Err(HistoryError::PublicationCapacity);
+            }
+            fs::hard_link(&self.temp, &self.target.path).map_err(|error| {
+                if error.kind() == io::ErrorKind::AlreadyExists {
+                    DestinationChanged
+                } else {
+                    FileUnavailable
+                }
+            })?;
+            Ok(original)
+        })();
+        let mut original = result.inspect_err(|_| {
+            let _ = self.remove_private(bytes);
         })?;
-        self.cleanup().map_err(|_| PublishedUnconfirmed)?;
+        original.rewind().map_err(|_| PublishedUnconfirmed)?;
+        crate::queue::storage::verify_contents(&mut original, bytes)
+            .map_err(|_| PublishedUnconfirmed)?;
+        if !is_publication_pair(&self.temp, &self.target.path, self.id) {
+            return Err(PublishedUnconfirmed);
+        }
+        self.unlink().map_err(|_| PublishedUnconfirmed)?;
         let path = &self.target.path;
         sync_parent(path).map_err(|_| PublishedUnconfirmed)?;
         let input = Input::outside_bounded(path, self.target.root, limit)
@@ -302,7 +359,12 @@ impl StagedFile<'_> {
 
 impl Drop for StagedFile<'_> {
     fn drop(&mut self) {
-        let _ = self.cleanup();
+        // Depois de iniciar a escrita, apenas o percurso com os bytes
+        // originais pode confirmar e retirar o nome privado.
+        if let Some(file) = self.file.take() {
+            drop(file);
+            let _ = self.remove_private(&[]);
+        }
     }
 }
 

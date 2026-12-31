@@ -40,12 +40,20 @@ impl<'a> InitialDocument<'a> {
     pub(in crate::queue::storage) fn check(&self) -> Result<File, QueueError> {
         self.candidate.check_parent()?;
         require_new_document(self.path)?;
-        verified_file(
+        let file = verified_file(
             &self.candidate.path,
             self.id(),
             self.bytes,
             self.bytes.len(),
-        )
+        )?;
+        if !self
+            .candidate
+            .reservation
+            .permits(&file, self.bytes.len())?
+        {
+            return Err(QueueError::PublicationCapacity);
+        }
+        Ok(file)
     }
 
     pub(in crate::queue::storage) fn publish(mut self) -> Result<(FileId, File), QueueError> {

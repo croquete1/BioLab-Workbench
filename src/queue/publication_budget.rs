@@ -29,6 +29,35 @@ fn acquire(pool: &Mutex<usize>, bound: usize) -> Option<Reservation<'_>> {
     })
 }
 
+impl Reservation<'_> {
+    pub(super) fn permits(&self, file: &std::fs::File, bytes: usize) -> std::io::Result<bool> {
+        let info = file.metadata()?;
+        if !info.is_file() || bytes > self.bound || info.len() != bytes as u64 {
+            return Ok(false);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Ok(self.fits_blocks(info.blocks()))
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const SPARSE_OR_COMPRESSED: u32 = 0x200 | 0x800;
+            Ok(info.file_attributes() & SPARSE_OR_COMPRESSED == 0)
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        Ok(false)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn fits_blocks(&self, blocks: u64) -> bool {
+        blocks
+            .checked_mul(512)
+            .is_some_and(|size| size <= self.charge as u64)
+    }
+}
+
 impl Drop for Reservation<'_> {
     fn drop(&mut self) {
         if let Ok(mut used) = self.pool.lock() {
@@ -57,6 +86,9 @@ pub(super) fn check_contention() {
     drop((a, b, queue, history));
     let empty = acquire(&pool, 0).unwrap();
     assert!(acquire(&pool, LIMIT - UNIT + 1).is_none());
+    assert!(empty.fits_blocks(128));
+    assert!(!empty.fits_blocks(129));
+    assert!(!empty.fits_blocks(u64::MAX));
     drop(empty);
     assert!(acquire(&pool, LIMIT).is_some());
 }

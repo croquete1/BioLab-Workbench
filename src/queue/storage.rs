@@ -577,7 +577,7 @@ pub(super) fn verify_bytes(
     verified_file(path, id, contents, limit).map(drop)
 }
 
-fn verified_file(
+pub(super) fn verified_file(
     path: &Path,
     id: FileId,
     contents: &[u8],
@@ -594,7 +594,7 @@ fn verified_file(
     Ok(file)
 }
 
-fn verify_contents(file: &mut File, contents: &[u8]) -> Result<(), QueueError> {
+pub(super) fn verify_contents(file: &mut File, contents: &[u8]) -> Result<(), QueueError> {
     if file.metadata()?.len() != contents.len() as u64 {
         return Err(QueueError::DocumentChanged);
     }

@@ -157,5 +157,15 @@ fn a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection()
     assert!(result.is_err());
     assert_eq!(calls, 1);
     assert_eq!(fs::read(name(&path, 0)).unwrap(), b"foreign");
+    let result = replace_available(
+        &path,
+        "unpublished",
+        changed,
+        |_| true,
+        |_| panic!("unexpected content"),
+    );
+    assert!(matches!(result, Err(QueueError::DocumentChanged)));
+    assert_eq!(fs::read(name(&path, 1)).unwrap(), b"foreign");
+    crate::queue::history::Destination::check_discard(home.path());
     assert_eq!(fs::read(path).unwrap(), b"original");
 }
