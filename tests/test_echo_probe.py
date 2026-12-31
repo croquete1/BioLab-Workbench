@@ -82,6 +82,30 @@ class EchoProbeTests(unittest.TestCase):
                         patch.object(delivery_tree.time, "sleep"), self.assertRaises(limits.ObservationError):
                     tree.finish(10, WITNESS_LOST, killed=owner)
 
+        # WITNESS na VM Windows: os quatro processos já saíram, mas o
+        # contador exterior ainda inclui um segundo membro na primeira leitura.
+        tree = WindowsTree(view, 11, 12, (13, 14), Path("profile"), 9)
+        with patch("tests.fixtures.echo_profile._require_removed"), patch.object(delivery_tree.time, "sleep"):
+            for counts, ids, times, valid in (
+                ([(9, 2), (9, 1)], {10}, [0, 0.1, 0.2], True),
+                ([(9, 1)], {10}, [0, 0.1], True),
+                ([(9, 2), (10, 1)], {10}, [0, 0.1, 0.2], False),
+                ([(9, 2), (9, 3)], {10}, [0, 0.1, 0.2], False),
+                ([(9, 0)], {10}, [0, 0.1], False),
+                ([(9, 1)], {11}, [0, 0.1], False),
+                ([(9, 2), (9, 1)], {10}, [0, 0.1, 2], False),
+                ([(9, 2)], {10}, [0, 2], False),
+            ):
+                view.passive_counts.side_effect = counts
+                view.active_ids.return_value = ids
+                with self.subTest(counts=counts, ids=ids, times=times), patch.object(
+                        delivery_tree.time, "monotonic", side_effect=times):
+                    if valid:
+                        tree.finish(10, WITNESS_LOST)
+                    else:
+                        with self.assertRaises(limits.ObservationError):
+                            tree.finish(10, WITNESS_LOST)
+
         captured = MagicMock()
         captured.active_ids.return_value = {10, 11, 12, 13, 14}
         captured.witness.side_effect = lambda stack, pid: pid
