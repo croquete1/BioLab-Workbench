@@ -52,7 +52,13 @@ impl Slot {
         // 128 KiB para 64 KiB. Fixar primeiro o fim e materializar todos
         // os bytes, pois set_len sozinho pode criar um ficheiro esparso.
         static INITIAL: [u8; SLOT_BYTES] = [FILL; SLOT_BYTES];
+        biolab_native_quota::prepare(&file, SLOT_BYTES)?;
         file.set_len(SLOT_BYTES as u64)?;
+        if check_extent(&file, SLOT_BYTES as u64)? != original
+            || crate::workspace::directory_id(root)? != parent
+        {
+            return Err(WorkspaceError::IdentityChanged);
+        }
         file.rewind()?;
         file.write_all(&INITIAL)?;
         file.sync_all()?;
@@ -118,6 +124,7 @@ impl Slot {
             return Err(WorkspaceError::ContentChanged);
         }
         self.check_position(self.written)?;
+        self.identity()?;
         self.file.write_all(data)?;
         self.check_position(end)?;
         self.identity()?;
@@ -269,6 +276,24 @@ mod tests {
                 check([&first, &second]),
                 Err(ScratchError::Storage(WorkspaceError::IdentityChanged))
             ));
+        }
+        {
+            let mut first = Slot::reserve(&root, id, b"a", Charge::acquire(1).unwrap()).unwrap();
+            let mut second = Slot::reserve(&root, id, b"b", Charge::acquire(1).unwrap()).unwrap();
+            std::mem::swap(&mut first.file, &mut second.file);
+            assert!(matches!(
+                first.append(b"a"),
+                Err(WorkspaceError::IdentityChanged)
+            ));
+            std::mem::swap(&mut first.file, &mut second.file);
+            assert!(matches!(
+                first.append(b"a"),
+                Err(WorkspaceError::WriteUnconfirmed)
+            ));
+            assert_eq!(second.file.stream_position().unwrap(), 0);
+            let mut byte = [0];
+            second.file.read_exact(&mut byte).unwrap();
+            assert_eq!(byte, [FILL]);
         }
         fs::remove_dir(&root).unwrap();
     }
