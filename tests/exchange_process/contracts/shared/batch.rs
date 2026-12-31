@@ -37,6 +37,7 @@ fn plan(store: &Store, items: &[RecoveryItem]) -> RecoveryPlan {
 
 #[test]
 fn one_live_witness_settles_only_its_attempt_after_losing_all_shared_reservations() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(true);
     let mut initial = create(&store);
     let other = initial.submit(&["unrelated"]).unwrap()[0];
@@ -160,6 +161,7 @@ fn one_live_witness_settles_only_its_attempt_after_losing_all_shared_reservation
 
 #[test]
 fn shared_retry_requires_the_original_parent_even_when_both_subdirectories_move_together() {
+    let _capacity = crate::contracts::disposable::capacity();
     use std::fs;
     let store = prepare(false);
     let mut queue = create(&store);
@@ -230,6 +232,7 @@ fn shared_retry_requires_the_original_parent_even_when_both_subdirectories_move_
 
 #[test]
 fn cancelled_waiting_prefix_keeps_only_the_watched_retry_for_a_new_review() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let _active = queue.start(&[1, 2, 3]).unwrap();

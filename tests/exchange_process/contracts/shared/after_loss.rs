@@ -25,6 +25,7 @@ fn continued<'a>(
 
 #[test]
 fn the_final_echo_survives_as_an_observation_but_never_as_a_capture_or_a_retry() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(true);
     let mut queue = create(&store);
     let ids = (1..=SHARED_QUEUE_SLOTS as u64).collect::<Vec<_>>();
@@ -115,6 +116,7 @@ fn the_final_echo_survives_as_an_observation_but_never_as_a_capture_or_a_retry()
 
 #[test]
 fn a_direct_confirmation_after_loss_does_not_invent_a_second_tree_reading() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut supervisor = launch(&store);
     let (delivery, result) = continued(&store, &mut supervisor);
@@ -131,6 +133,7 @@ fn a_direct_confirmation_after_loss_does_not_invent_a_second_tree_reading() {
 
 #[test]
 fn the_original_response_and_the_unchanged_publication_are_both_required_after_loss() {
+    let _capacity = crate::contracts::disposable::capacity();
     enum Conflict {
         Cancelled,
         Changed,
@@ -163,6 +166,7 @@ fn the_original_response_and_the_unchanged_publication_are_both_required_after_l
 
 #[test]
 fn identical_messages_on_different_channels_cannot_account_for_an_interruption() {
+    let _capacity = crate::contracts::disposable::capacity();
     let one = prepare(false);
     let two = prepare(false);
     let (mut left, mut right) = (create(&one), create(&two));
@@ -185,6 +189,7 @@ fn identical_messages_on_different_channels_cannot_account_for_an_interruption()
 
 #[test]
 fn replacing_a_reviewed_original_by_the_same_bytes_invalidates_the_exit() {
+    let _capacity = crate::contracts::disposable::capacity();
     for replace_record in [false, true] {
         let store = prepare(false);
         let mut supervisor = launch(&store);
@@ -212,6 +217,7 @@ fn replacing_a_reviewed_original_by_the_same_bytes_invalidates_the_exit() {
 
 #[test]
 fn after_loss_a_competing_publication_or_foreign_entry_blocks_the_entire_decision() {
+    let _capacity = crate::contracts::disposable::capacity();
     for occupied in [true, false] {
         let store = prepare(false);
         let mut supervisor = launch(&store);

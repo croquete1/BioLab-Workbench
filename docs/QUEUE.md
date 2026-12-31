@@ -435,6 +435,10 @@ Há uma segunda configuração exclusiva do ensaio de armazenamento. Em vez de c
 
 A prova escreve padrões diferentes em ordem inversa e compara de novo **todas** as vistas, incluindo o resto não escrito. Termina também o dono sem executar a limpeza voluntária. Esta modalidade nunca recebe um pedido do eco. A reserva individual do supervisor continua com o teto de 65 536 bytes por objeto.
 
+O [contador de reservas](../src/queue/scratch/budget.rs) limita o conjunto das filas temporárias do processo a 32 extensões de 65 536 bytes, mesmo em raízes e volumes distintos. Uma abertura partilhada compromete uma parcela para o supervisor antes de publicar estado. Cada arranque reserva o lote inteiro antes de criar ficheiros. Uma falha devolve as parcelas por usar e cada objeto conserva a sua até fechar o descritor. Cancelar uma tarefa só restitui a sua parcela ao remover a reserva. Um lote sem capacidade recebe `QuotaExceeded` sem esperar nem mudar a fila.
+
+O contador não mede blocos nem persiste entre processos. O fecho de um descritor não comprova a saída de um supervisor externo nem a recuperação de espaço. Mantêm-se o controlo por volume e as medições do percurso integrado. Ao atualizar, terminar os donos anteriores e reconciliar reservas pendentes. Não há migração do formato da fila.
+
 A extensão limita cada objeto, a fila limita o número de reservas e o `tmpfs` de teste limita o volume inteiro. Em Windows a [admissão por volume](F02.md#orçamento-por-volume-em-windows) serializa os lotes do perfil integrado entre pastas e processos. A [verificação física em NTFS](F02.md#prova-física-em-ntfs) exige um volume descartável próprio. Os metadados do sistema de ficheiros, a pasta privada do AppContainer e os ficheiros de outras aplicações não entram na soma das extensões. Estas provas não qualificam uma quota global para o produto.
 
 ## Escritas transitórias após perda do dono

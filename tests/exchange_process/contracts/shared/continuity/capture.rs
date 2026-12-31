@@ -52,6 +52,7 @@ fn compare(store: &Store, copy: &Path, expected: &str, pending: bool) {
 
 #[test]
 fn the_original_exit_is_required_both_for_the_copy_and_to_resume_the_remaining_step() {
+    let _capacity = crate::contracts::disposable::capacity();
     lost_owner(|store, watch| {
         let copy = store.queue.with_extension("before.tsv");
         let before = store.pair();
@@ -121,6 +122,7 @@ fn the_original_exit_is_required_both_for_the_copy_and_to_resume_the_remaining_s
 
 #[test]
 fn neither_text_nor_a_substituted_copy_can_authorize_the_first_write() {
+    let _capacity = crate::contracts::disposable::capacity();
     lost_owner(|store, watch| {
         let copy = store.queue.with_extension("before.tsv");
         let before = store.pair();

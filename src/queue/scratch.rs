@@ -21,6 +21,7 @@ pub use recovery::{
     RecoveryAction, RecoveryCapture, RecoveryChange, RecoveryComparison, RecoveryFailure,
     RecoveryItem, RecoveryMatch, RecoveryPlan, RecoveryReceipt, RecoveryStage, WatchedCapture,
 };
+mod budget;
 mod slot;
 #[cfg(test)]
 mod tests;
@@ -190,6 +191,7 @@ impl LossReview {
 /// no retorno por erro. A saída forçada não depende da execução de Drop.
 pub struct ScratchQueue {
     slots: BTreeMap<u64, Slot>,
+    _delivery: Option<budget::Charge>,
     #[cfg(windows)]
     meter: Option<allocation::WindowsMeter>,
     root_id: FileId,
@@ -323,6 +325,7 @@ impl ScratchQueue {
         let root = std::path::absolute(root).map_err(WorkspaceError::Io)?;
         let mut directory = ScratchDirectory::new(&root)?;
         directory.shared = shared;
+        let delivery = shared.map(|_| budget::Charge::acquire(1)).transpose()?;
         let adapter = kind.adapter();
         let (queue, lease) = if matches!(opening, Opening::Create) {
             let lease = directory.claim()?;
@@ -342,6 +345,7 @@ impl ScratchQueue {
             adapter,
             revision: Arc::new(()),
             slots: BTreeMap::new(),
+            _delivery: delivery,
             root,
             queue,
         };
@@ -464,6 +468,7 @@ impl ScratchQueue {
                 },
             });
         }
+        let mut batch = budget::Charge::acquire(entries.len())?;
         let mut reserved = BTreeMap::new();
         for &(id, data) in entries {
             if let Err(error) = self.queue.check_root(&self.root) {
@@ -472,14 +477,15 @@ impl ScratchQueue {
             }
             // Uma divergência durante a criação não pode desaparecer com
             // o descarte do lote nem com a reposição da pasta original.
-            let slot = Slot::reserve(&self.root, self.root_id, data).inspect_err(|error| {
-                if matches!(
-                    error,
-                    WorkspaceError::IdentityChanged | WorkspaceError::ForbiddenEntry
-                ) {
-                    self.queue.reopen_required = true;
-                }
-            })?;
+            let slot = Slot::reserve(&self.root, self.root_id, data, batch.take_one()?)
+                .inspect_err(|error| {
+                    if matches!(
+                        error,
+                        WorkspaceError::IdentityChanged | WorkspaceError::ForbiddenEntry
+                    ) {
+                        self.queue.reopen_required = true;
+                    }
+                })?;
             reserved.insert(id, slot);
         }
         self.check_capacity(&reserved)?;

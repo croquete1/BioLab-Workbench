@@ -1,6 +1,6 @@
 //! Reserva da verificação local. O único descritor fica no dono da fila.
 //! Nenhum método exporta um caminho ou um handle para um produtor.
-use super::{FileId, SLOT_BYTES};
+use super::{budget::Charge, FileId, SLOT_BYTES};
 use crate::workspace::WorkspaceError;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, Write};
@@ -12,6 +12,8 @@ const _: () = assert!(SLOT_BYTES.is_multiple_of(PAGE.len()));
 
 pub(super) struct Slot {
     file: File,
+    // Rust fecha o ficheiro antes de devolver a parcela.
+    _charge: Charge,
     original: FileId,
     #[cfg(windows)]
     name: String,
@@ -25,6 +27,7 @@ impl Slot {
         root: &Path,
         parent: FileId,
         reference: &[u8],
+        charge: Charge,
     ) -> Result<Self, WorkspaceError> {
         if reference.len() > SLOT_BYTES {
             return Err(WorkspaceError::QuotaExceeded);
@@ -62,6 +65,7 @@ impl Slot {
         Ok(Self {
             file,
             original,
+            _charge: charge,
             #[cfg(windows)]
             name,
             reference: reference.into(),
@@ -238,14 +242,14 @@ mod tests {
         let id = crate::workspace::directory_id(&root).unwrap();
         for wrong in [(id.0 ^ 1, id.1), (id.0, id.1 ^ 1)] {
             assert!(matches!(
-                Slot::reserve(&root, wrong, b"a"),
+                Slot::reserve(&root, wrong, b"a", Charge::acquire(1).unwrap()),
                 Err(WorkspaceError::IdentityChanged)
             ));
             assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
         }
         {
-            let mut first = Slot::reserve(&root, id, b"a").unwrap();
-            let mut second = Slot::reserve(&root, id, b"a").unwrap();
+            let mut first = Slot::reserve(&root, id, b"a", Charge::acquire(1).unwrap()).unwrap();
+            let mut second = Slot::reserve(&root, id, b"a", Charge::acquire(1).unwrap()).unwrap();
             let check =
                 |slots: [&Slot; 2]| super::super::check_directory(&root, false, slots.into_iter());
             check([&first, &second]).unwrap();

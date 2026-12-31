@@ -10,6 +10,7 @@ pub(super) const CASE: &str =
 
 #[test]
 fn resume_once_after_loss_of_the_storage_process() {
+    let _capacity = crate::contracts::disposable::capacity();
     witnessed_loss(CASE, true);
 }
 

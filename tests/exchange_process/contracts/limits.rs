@@ -366,6 +366,7 @@ fn old_stop_cannot_acknowledge_the_partial_reply_of_a_new_attempt() {
 
 #[test]
 fn confined_echo_proves_the_contract_and_releases_the_private_reservation() {
+    let _capacity = crate::contracts::disposable::capacity();
     use biolab_core::exchange::parse_response;
     use biolab_core::queue::fixture::CaptureEcho;
     use biolab_core::queue::scratch::{Finish, ScratchQueue, SLOT_BYTES};

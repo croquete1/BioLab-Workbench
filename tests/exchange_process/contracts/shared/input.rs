@@ -24,6 +24,7 @@ fn no_notice(signal: WatchChannel) {
 
 #[test]
 fn the_guard_never_releases_input_after_the_original_deadline() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(true);
     let mut initial = create(&store);
     let budget = Duration::from_secs(initial.descriptor().requirements.timeout_s);
@@ -59,6 +60,7 @@ fn the_guard_never_releases_input_after_the_original_deadline() {
 
 #[test]
 fn missing_input_a_foreign_channel_or_a_different_frame_cannot_be_repaired_by_resending() {
+    let _capacity = crate::contracts::disposable::capacity();
     enum Invalid {
         Channel,
         Size,
@@ -110,6 +112,7 @@ fn missing_input_a_foreign_channel_or_a_different_frame_cannot_be_repaired_by_re
 
 #[test]
 fn local_input_needs_the_original_owner_attempt_request_and_publication() {
+    let _capacity = crate::contracts::disposable::capacity();
     enum Fault {
         Attempt,
         Message,
@@ -160,6 +163,7 @@ fn local_input_needs_the_original_owner_attempt_request_and_publication() {
 
 #[test]
 fn a_later_publication_cannot_move_a_local_prefix_to_another_decision() {
+    let _capacity = crate::contracts::disposable::capacity();
     use biolab_core::queue::scratch::echo::DeliveryChoice;
 
     let store = prepare(false);
@@ -187,6 +191,7 @@ fn a_later_publication_cannot_move_a_local_prefix_to_another_decision() {
 
 #[test]
 fn the_exact_request_does_not_replace_the_missing_running_publication() {
+    let _capacity = crate::contracts::disposable::capacity();
     let source = prepare(false);
     let frame = message(&mut create(&source));
     measure(&source, 0, 0);
@@ -210,6 +215,7 @@ fn the_exact_request_does_not_replace_the_missing_running_publication() {
 
 #[test]
 fn a_new_publication_after_input_cannot_replace_the_one_observed_before_the_first_byte() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let mut supervisor = launch(&store);

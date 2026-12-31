@@ -53,6 +53,7 @@ pub(super) fn resources(store: &Store, report: &str, format: &str) -> String {
 
 #[test]
 fn observed_echo_and_cancellation_reach_the_inventory_with_distinct_native_results() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let mut active = queue.start(&[1, 2, 3]).unwrap();
@@ -114,6 +115,7 @@ fn observed_echo_and_cancellation_reach_the_inventory_with_distinct_native_resul
 
 #[test]
 fn equal_ids_and_payloads_do_not_let_another_queue_supply_a_delivery() {
+    let _capacity = crate::contracts::disposable::capacity();
     let first = prepare(false);
     let second = prepare(false);
     let mut queue = create(&first);
@@ -170,6 +172,7 @@ fn check_at(store: &Store, root: &Path, bytes: &[u8]) -> Invocation {
 
 #[test]
 fn rejected_reply_and_valid_echo_with_late_exit_failure_both_keep_the_terminal_failure() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = Store::new();
     let mut queue = store.create();
     queue.submit(&["refused", "late"]).unwrap();
@@ -210,6 +213,7 @@ fn rejected_reply_and_valid_echo_with_late_exit_failure_both_keep_the_terminal_f
 
 #[test]
 fn a_shared_queue_rejects_an_ok_pair_after_cancellation_or_failed_launch() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let mut active = queue.start(&[1, 2, 3]).unwrap();
@@ -250,6 +254,7 @@ fn a_shared_queue_rejects_an_ok_pair_after_cancellation_or_failed_launch() {
 
 #[test]
 fn saved_native_pairs_match_the_cli_without_inventing_a_supervisor_exit_or_duration() {
+    let _capacity = crate::contracts::disposable::capacity();
     let (store, pairs) = recorded();
     let before = store.pair();
     let bytes = pack(BOUNDED, &pairs);
@@ -281,6 +286,7 @@ fn saved_native_pairs_match_the_cli_without_inventing_a_supervisor_exit_or_durat
 
 #[test]
 fn a_consistent_last_echo_still_requires_the_fixed_input_version_and_compiled_contract() {
+    let _capacity = crate::contracts::disposable::capacity();
     let (store, pairs) = recorded();
     let before = store.pair();
     let mut changed = pairs.clone();
@@ -333,6 +339,7 @@ impl Read for ChangeOnRead<'_> {
 
 #[test]
 fn reading_external_pairs_does_not_lock_the_owner_or_mix_two_publications() {
+    let _capacity = crate::contracts::disposable::capacity();
     let (store, pairs) = recorded();
     let bytes = pack(BOUNDED, &pairs);
     let mut input = ChangeOnRead {

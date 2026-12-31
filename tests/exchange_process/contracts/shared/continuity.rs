@@ -64,6 +64,7 @@ fn lost_after(
 
 #[test]
 fn a_real_submission_after_readiness_survives_the_interruption_and_resume() {
+    let _capacity = crate::contracts::disposable::capacity();
     lost_after(
         |queue| {
             assert_eq!(queue.submit(&["tail", "joint-32"]).unwrap(), [33, 32]);
@@ -86,6 +87,7 @@ fn a_real_submission_after_readiness_survives_the_interruption_and_resume() {
 
 #[test]
 fn a_competing_delivery_lease_blocks_reopening_before_the_first_write() {
+    let _capacity = crate::contracts::disposable::capacity();
     lost_owner(|store, watch| {
         let path = data(store).join("delivery");
         #[cfg(target_os = "linux")]
@@ -139,6 +141,7 @@ fn rejected_without_writing(store: &Store, watch: &mut EchoWatch<'_>) {
 
 #[test]
 fn a_residual_delivery_blocks_even_the_first_interruption_of_the_watched_batch() {
+    let _capacity = crate::contracts::disposable::capacity();
     lost_owner(|store, watch| {
         let entry = data(store).join("delivery").join("occupied");
         fs::write(&entry, b"preserve").unwrap();
@@ -156,6 +159,7 @@ fn a_residual_delivery_blocks_even_the_first_interruption_of_the_watched_batch()
 
 #[test]
 fn a_consistent_pair_with_a_replaced_waiting_key_cannot_use_an_old_native_exit() {
+    let _capacity = crate::contracts::disposable::capacity();
     lost_owner(|store, watch| {
         replace_sibling(store, "joint-32", "other-32");
         rejected_without_writing(store, watch);
@@ -164,6 +168,7 @@ fn a_consistent_pair_with_a_replaced_waiting_key_cannot_use_an_old_native_exit()
 
 #[test]
 fn reopening_before_retry_still_requires_the_siblings_observed_at_readiness() {
+    let _capacity = crate::contracts::disposable::capacity();
     lost_owner(|store, watch| {
         drop(open(store));
         replace_sibling(store, "joint-32", "other-32");

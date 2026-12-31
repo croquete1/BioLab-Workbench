@@ -151,6 +151,7 @@ fn reserve_and_wait() -> ! {
 
 #[test]
 fn both_loss_orders_release_only_their_own_part_of_the_volume() {
+    let _capacity = crate::contracts::disposable::capacity();
     if std::env::var(CHILD).as_deref() == Ok("active") {
         reserve_and_wait();
     }
@@ -249,6 +250,7 @@ fn loss(owner_first: bool) {
 
 #[test]
 fn loss_decisions_require_the_same_shared_directories_as_the_interrupted_batch() {
+    let _capacity = crate::contracts::disposable::capacity();
     for abandon in [false, true] {
         let store = prepare(false);
         let mut queue = create(&store);
@@ -293,6 +295,7 @@ fn loss_decisions_require_the_same_shared_directories_as_the_interrupted_batch()
 
 #[test]
 fn the_extra_slot_cannot_be_spent_by_the_queue_or_downgraded_by_reopening() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let before = store.pair();
@@ -303,6 +306,18 @@ fn the_extra_slot_cannot_be_spent_by_the_queue_or_downgraded_by_reopening() {
     ));
     assert_eq!(store.pair(), before);
     let mut attempts = queue.start(&ids[..SHARED_QUEUE_SLOTS]).unwrap();
+    // A parcela da entrega permanece reservada antes de emitir o pedido.
+    let outside = Store::new();
+    let mut separate = outside.create();
+    separate.submit(&["outside"]).unwrap();
+    let original = outside.pair();
+    assert!(matches!(
+        separate.start(&[1]),
+        Err(ScratchError::Storage(WorkspaceError::QuotaExceeded))
+    ));
+    assert_eq!(outside.pair(), original);
+    drop(separate);
+    outside.empty();
     let running = store.pair();
     assert!(queue.start(&ids[SHARED_QUEUE_SLOTS..]).is_err());
     assert_eq!(store.pair(), running);
@@ -342,6 +357,7 @@ fn the_extra_slot_cannot_be_spent_by_the_queue_or_downgraded_by_reopening() {
 
 #[test]
 fn an_active_supervisor_blocks_a_premature_completion_and_a_second_delivery() {
+    let _capacity = crate::contracts::disposable::capacity();
     use biolab_core::queue::fixture::Completion;
 
     let store = prepare(false);
@@ -384,6 +400,7 @@ fn an_active_supervisor_blocks_a_premature_completion_and_a_second_delivery() {
 
 #[test]
 fn even_a_live_shared_witness_for_another_delivery_directory_is_rejected() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let other = prepare(false);
     let mut queue = create(&store);
@@ -434,6 +451,7 @@ fn even_a_live_shared_witness_for_another_delivery_directory_is_rejected() {
 
 #[test]
 fn a_reply_obtained_in_another_directory_cannot_complete_a_shared_attempt() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let other = prepare(false);
     let mut queue = create(&store);

@@ -64,6 +64,7 @@ fn shared_site() -> (Site, EchoContract, EchoQueue) {
 
 #[test]
 fn reopening_checks_the_whole_publication_including_a_nonvisible_record() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::running();
     let (state, checkpoint) = site.pair();
     let original = [state.as_slice(), b"===\n", &checkpoint].concat();
@@ -89,6 +90,7 @@ fn reopening_checks_the_whole_publication_including_a_nonvisible_record() {
 
 #[test]
 fn shared_metadata_loses_its_opening_when_delivery_is_replaced() {
+    let _capacity = crate::scratch::capacity();
     for operation in ["submit", "duplicate", "cancel", "start"] {
         let (site, contract, mut store) = shared_site();
         let original = site.pair();
@@ -131,6 +133,7 @@ fn shared_metadata_loses_its_opening_when_delivery_is_replaced() {
 
 #[test]
 fn shared_layout_change_stops_a_batch_but_metadata_remains_available_during_delivery() {
+    let _capacity = crate::scratch::capacity();
     let (site, contract, mut store) = shared_site();
     let original = site.pair();
     let waiting = [
@@ -164,6 +167,7 @@ fn shared_layout_change_stops_a_batch_but_metadata_remains_available_during_deli
 
 #[test]
 fn a_second_owner_can_recover_but_an_older_review_cannot_interrupt_the_new_attempt() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::running();
     let old = site.review();
     assert_eq!(old.publication().summary.publication, Publication::Settled);
@@ -221,6 +225,7 @@ fn a_second_owner_can_recover_but_an_older_review_cannot_interrupt_the_new_attem
 
 #[test]
 fn replacing_any_original_with_equal_bytes_requires_a_fresh_local_review() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::running();
     let original = site.pair();
     let saved = site.path.with_extension("saved");
@@ -249,6 +254,7 @@ fn replacing_any_original_with_equal_bytes_requires_a_fresh_local_review() {
 
 #[test]
 fn equal_counts_and_pending_attempts_do_not_cover_a_changed_key_or_slot_listing() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::running();
     let review = site.review();
     for file in [
@@ -284,6 +290,7 @@ fn equal_counts_and_pending_attempts_do_not_cover_a_changed_key_or_slot_listing(
 
 #[test]
 fn echo_review_keeps_the_profile_and_requires_unchanged_shared_observations() {
+    let _capacity = crate::scratch::capacity();
     let contract = contract();
     let plain = Site::running();
     let before = plain.pair();

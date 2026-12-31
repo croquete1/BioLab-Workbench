@@ -21,6 +21,14 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
 use std::time::Duration;
 
+// Os cenários independentes partilham o teto real do processo de teste.
+// Cada cenário conserva as suas filas e os seus produtores concorrentes.
+pub(super) fn capacity() -> std::sync::MutexGuard<'static, ()> {
+    static RUN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    RUN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 struct Store {
     _owner: TaskWorkspace,
     queue: PathBuf,
@@ -112,6 +120,7 @@ fn frame(request: &Request) -> Vec<u8> {
 
 #[test]
 fn one_publication_binds_the_original_native_request_response_and_reserved_bytes() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = Store::new();
     let mut queue = store.create();
     assert_eq!(
@@ -164,6 +173,7 @@ fn one_publication_binds_the_original_native_request_response_and_reserved_bytes
 
 #[test]
 fn reopening_checks_the_resource_profile_and_original_artifact_before_recovery() {
+    let _capacity = crate::contracts::disposable::capacity();
     let text = std::str::from_utf8(BOUNDED).unwrap();
     for (from, to) in [
         ("fixture-adapter", "alternative"),
@@ -223,6 +233,7 @@ fn reopening_checks_the_resource_profile_and_original_artifact_before_recovery()
 
 #[test]
 fn uncertainty_closes_the_positive_path_and_late_bytes_do_not_survive_retry() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = Store::new();
     let mut queue = store.create();
     queue
@@ -299,6 +310,7 @@ fn uncertainty_closes_the_positive_path_and_late_bytes_do_not_survive_retry() {
 
 #[test]
 fn max_batch_is_released_and_owner_loss_without_exit_evidence_allows_only_abandonment() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = Store::new();
     let mut queue = store.create();
     let keys = (1..=MAX_SLOTS + 1)
@@ -342,6 +354,7 @@ fn max_batch_is_released_and_owner_loss_without_exit_evidence_allows_only_abando
 
 #[test]
 fn an_external_copy_never_controls_validation_or_a_different_opening() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = Store::new();
     let unrelated = Store::new();
     let mut queue = store.create();
@@ -410,6 +423,7 @@ fn lose_owner() -> ! {
 
 #[test]
 fn losing_even_the_exit_witness_allows_abandonment_but_no_retry() {
+    let _capacity = crate::contracts::disposable::capacity();
     if std::env::var(CHILD).as_deref() == Ok("1") {
         lose_owner();
     }
@@ -494,11 +508,13 @@ fn receive<T: Send + 'static>(
 
 #[test]
 fn a_live_worker_blocks_retry_after_the_last_storage_guard_is_killed() {
+    let _capacity = crate::contracts::disposable::capacity();
     witnessed_loss(ACTIVE_TEST, true);
 }
 
 #[test]
 fn witnessed_worker_loss_then_store_exit_requires_a_new_delivery() {
+    let _capacity = crate::contracts::disposable::capacity();
     witnessed_loss(TEST, false);
 }
 
@@ -561,6 +577,7 @@ fn transmit(queue: &EchoQueue, request: &Request, channel: &mut std::process::Ch
 
 #[test]
 fn late_exit_confirmation_cannot_requeue_an_interrupted_attempt() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = Store::new();
     let mut queue = store.create();
     queue.submit(&["started", "waiting"]).unwrap();
@@ -593,6 +610,7 @@ fn late_exit_confirmation_cannot_requeue_an_interrupted_attempt() {
 
 #[test]
 fn one_failed_witness_blocks_the_whole_batch_even_after_the_exit_of_both_processes() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = Store::new();
     let mut queue = store.create();
     queue.submit(&["first", "second", "untouched"]).unwrap();
@@ -641,6 +659,7 @@ fn one_failed_witness_blocks_the_whole_batch_even_after_the_exit_of_both_process
 
 #[test]
 fn witness_rejects_late_binding_incomplete_channels_and_another_childs_notification() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = Store::new();
     let mut queue = store.create();
     queue.submit(&["first", "other"]).unwrap();
@@ -857,6 +876,7 @@ fn assert_allocated(store: &Store, queue: &EchoQueue, expected: usize) {
 
 #[test]
 fn live_capacity_tracks_the_last_reservation_across_release_refill_and_owner_loss() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = Store::new();
     let mut queue = store.create();
     let keys = (0..=MAX_SLOTS)
