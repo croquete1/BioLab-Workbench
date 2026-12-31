@@ -11,6 +11,7 @@ mod creation;
 pub(crate) mod inventory;
 mod reference;
 mod removal;
+pub(crate) mod retention;
 mod writing;
 
 pub use inventory::{
@@ -57,21 +58,10 @@ pub struct OutputPlan {
     files: BTreeSet<String>,
     directories: BTreeSet<String>,
     quota: Quota,
-    retain_bytes: bool,
+    retention: Option<retention::Reservation>,
 }
 
 impl OutputPlan {
-    pub(crate) fn retain_bytes_within(
-        &mut self,
-        remaining: &mut u64,
-    ) -> Result<(), WorkspaceError> {
-        *remaining = remaining
-            .checked_sub(self.quota.max_total_bytes)
-            .ok_or(WorkspaceError::QuotaExceeded)?;
-        self.retain_bytes = true;
-        Ok(())
-    }
-
     pub(crate) fn allows(&self, relative: &str) -> bool {
         self.files.contains(relative)
     }
@@ -99,7 +89,7 @@ impl OutputPlan {
             files,
             directories,
             quota,
-            retain_bytes: false,
+            retention: None,
         })
     }
 }

@@ -76,6 +76,7 @@ pub(crate) struct Custody {
     site: Arc<RemovalSite>,
     inventory: Inventory,
     contents: Contents,
+    retention: Option<super::retention::Reservation>,
     phase: Phase,
 }
 
@@ -88,13 +89,20 @@ impl Custody {
         self.site.parent_id
     }
 
-    pub(crate) fn new(work: &TaskWorkspace, plan: &OutputPlan) -> Result<Self, WorkspaceError> {
+    pub(crate) fn new(work: &TaskWorkspace, plan: &mut OutputPlan) -> Result<Self, WorkspaceError> {
         work.verify_location()?;
         let site = Arc::new(RemovalSite {
             path: work.path.clone(),
             parent_id: directory_id(&work.root)?,
             revoked: AtomicBool::new(false),
         });
+        if plan
+            .retention
+            .as_ref()
+            .is_some_and(|r| r.root != site.parent_id)
+        {
+            return Err(WorkspaceError::IdentityChanged);
+        }
         let inventory = Inventory::capture(work, plan)?;
         if !inventory.entries.is_empty() {
             return Err(WorkspaceError::ForbiddenEntry);
@@ -102,7 +110,8 @@ impl Custody {
         Ok(Self {
             site,
             inventory,
-            contents: Contents::new(plan.retain_bytes),
+            contents: Contents::new(plan.retention.is_some()),
+            retention: plan.retention.take(),
             phase: Phase::Active,
         })
     }
@@ -266,6 +275,7 @@ impl Custody {
         if !self.site.still_absent() {
             return Err(WorkspaceError::IdentityChanged);
         }
+        self.retention = None;
         Ok(())
     }
 
@@ -547,7 +557,7 @@ mod tests {
     fn new_area() -> (TaskWorkspace, TaskWorkspace, OutputPlan, Custody) {
         let root = TaskWorkspace::create(&std::env::temp_dir(), "short-write").unwrap();
         let mut work = TaskWorkspace::create(root.path(), "child").unwrap();
-        let plan = OutputPlan::new(
+        let mut plan = OutputPlan::new(
             &["d/out", "next"],
             Quota {
                 max_files: 2,
@@ -556,7 +566,7 @@ mod tests {
             },
         )
         .unwrap();
-        let custody = Custody::new(&work, &plan).unwrap();
+        let custody = Custody::new(&work, &mut plan).unwrap();
         work.defer_cleanup();
         (root, work, plan, custody)
     }
@@ -564,9 +574,12 @@ mod tests {
     #[test]
     fn failed_write_never_adopts_an_unexpected_prefix_from_disk() {
         for different in [true, false] {
-            let (_root, mut work, mut plan, _) = new_area();
-            plan.retain_bytes_within(&mut 8).unwrap();
-            let mut custody = Custody::new(&work, &plan).unwrap();
+            let (root, mut work, mut plan, _) = new_area();
+            let reserve = |plan: &mut OutputPlan| {
+                crate::workspace::retention::reserve(root.path(), std::iter::once(plan))
+            };
+            reserve(&mut plan).unwrap();
+            let mut custody = Custody::new(&work, &mut plan).unwrap();
             let first = custody.begin(&work, &plan, "d/out", 4).unwrap();
             let second = first.append(b"a").unwrap();
             let failure = second.append_with(
@@ -585,14 +598,32 @@ mod tests {
             );
             assert!(matches!(failure, Err(WorkspaceError::Io(_))));
             let file = work.path().join("d/out");
+            let mut next = OutputPlan::new(
+                &["next"],
+                Quota {
+                    max_files: 1,
+                    max_entries: 2,
+                    max_total_bytes: crate::recovery::MAX_RETAINED_OUTPUT_BYTES,
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                reserve(&mut next),
+                Err(WorkspaceError::QuotaExceeded)
+            ));
             let removal = custody.finish(&mut work, &plan);
             if different {
+                assert!(matches!(
+                    reserve(&mut next),
+                    Err(WorkspaceError::QuotaExceeded)
+                ));
                 assert!(matches!(removal, Err(WorkspaceError::ContentChanged)));
                 assert_eq!(fs::read(&file).unwrap(), b"axy");
                 fs::write(&file, b"abc").unwrap();
                 assert!(custody.finish(&mut work, &plan).is_err());
             } else {
                 removal.unwrap();
+                reserve(&mut next).unwrap();
                 assert!(!file.try_exists().unwrap());
             }
         }

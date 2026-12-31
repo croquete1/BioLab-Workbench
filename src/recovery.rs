@@ -213,10 +213,10 @@ impl GuardedAttempt {
         queue: &Queue,
         mut running: Job,
         root: &Path,
-        plan: OutputPlan,
+        mut plan: OutputPlan,
     ) -> Result<Self, ReleaseError> {
         let workspace = TaskWorkspace::unpublished(root)?;
-        let custody = Custody::new(&workspace, &plan)?;
+        let custody = Custody::new(&workspace, &mut plan)?;
         // A cópia da tarefa já foi confrontada com o prefixo FIFO e o limite de tentativas.
         running.state = crate::queue::State::Running;
         running.attempts += 1;

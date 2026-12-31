@@ -5,7 +5,7 @@ use crate::workspace::OutputPlan;
 use std::fmt;
 use std::path::Path;
 
-/// Orçamento total de conteúdo por lote. Não se aplica aos planos de
+/// Orçamento total de conteúdo por raiz no processo. Não se aplica aos planos de
 /// inventário simples que não conservam bytes.
 pub const MAX_RETAINED_OUTPUT_BYTES: u64 =
     (crate::exchange_log::MAX_PAIRS * crate::exchange::MAX_PAYLOAD_BYTES) as u64;
@@ -81,14 +81,11 @@ impl Queue {
                 retained: Vec::new(),
             });
         }
-        let mut budget = MAX_RETAINED_OUTPUT_BYTES;
-        for (_, plan) in &mut requests {
-            plan.retain_bytes_within(&mut budget)
-                .map_err(|error| StartError {
-                    error: error.into(),
-                    retained: Vec::new(),
-                })?;
-        }
+        crate::workspace::retention::reserve(root, requests.iter_mut().map(|(_, plan)| plan))
+            .map_err(|error| StartError {
+                error: error.into(),
+                retained: Vec::new(),
+            })?;
         self.start_retaining_custody(root, requests)
     }
 

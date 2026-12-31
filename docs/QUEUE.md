@@ -406,7 +406,9 @@ Os [testes por blocos](../tests/recovery/stream.rs) cobrem concorrência entre t
 
 ### Conferência dos bytes originais
 
-Na fila com áreas, [`start_retaining_outputs`](../src/recovery/start.rs) soma as quotas máximas de todas as tentativas antes de criar a primeira pasta. O teto de `MAX_RETAINED_OUTPUT_BYTES` por lote é 2 MiB (32 × 65 536 bytes). O excesso devolve `QuotaExceeded` sem alterar a fila. O [contrato de eco](#contrato-sintético-por-tentativa) usa sempre esta modalidade. Não há transição automática para uma verificação mais fraca.
+Na fila com áreas, [`start_retaining_outputs`](../src/recovery/start.rs) soma as quotas máximas de todas as tentativas antes de criar a primeira pasta. O [orçamento de retenção](../src/workspace/retention.rs) é de 2 MiB (32 × 65 536 bytes) por raiz física no processo. A reserva é atómica para o lote inteiro e partilhada por filas que usem a mesma identidade de diretório, mesmo por outro caminho ou após reabertura. O excesso devolve `QuotaExceeded` sem alterar a fila. O [contrato de eco](#contrato-sintético-por-tentativa) usa sempre esta modalidade. Não há transição automática para uma verificação mais fraca.
+
+Cada tentativa conserva a sua parcela enquanto retiver a referência, incluindo em publicação incerta. A remoção confirmada ou a destruição da guarda devolve essa parcela. Destruir a guarda liberta memória, sem demonstrar que os ficheiros desapareceram. Este limite não cobre outras raízes, outros processos, metadados ou espaço físico do volume.
 
 A [referência em memória](../src/workspace/contents.rs) reserva espaço antes de abrir o destino e cresce só com os bytes fornecidos pelo escritor. Numa escrita curta, guarda apenas o prefixo correspondente ao tamanho observado. Confere a identidade, cada bloco e o fim do ficheiro depois da sincronização, antes de iniciar outra saída, ao verificar o lote e imediatamente antes da remoção. Uma divergência de conteúdo revoga a guarda, mesmo que alguém reponha os bytes depois. Após uma recusa do sistema, a referência conserva apenas os ficheiros por remover.
 

@@ -66,6 +66,14 @@ fn aggregate_limit_is_checked_before_the_first_area_and_never_downgraded() {
         assert_eq!(fs::read(&path).unwrap(), before);
         assert_eq!(fs::read_dir(&areas).unwrap().count(), 0);
     }
+    // Uma segunda fila na mesma raiz não duplica o orçamento. Mesmo
+    // depois de reabrir o documento, a guarda original ainda possui os bytes.
+    let other_path = _root.path().join("other");
+    let mut other = Queue::create_tracked(&other_path, &areas).unwrap();
+    other
+        .submit_batch(&[("c", "fixture"), ("d", "fixture")])
+        .unwrap();
+    let other_before = fs::read(&other_path).unwrap();
     let quotas = [CHUNK as u64 + 1, LIMIT - CHUNK as u64 - 1];
     let mut owners = queue
         .start_retaining_outputs(&areas, plans(&queue, quotas))
@@ -84,7 +92,23 @@ fn aggregate_limit_is_checked_before_the_first_area_and_never_downgraded() {
     queue.interrupt_batch(&[1, 2]).unwrap();
     drop(queue);
     let mut queue = Queue::open_tracked(&path).unwrap();
+    let Err(error) = other.start_retaining_outputs(&areas, plans(&other, [0, 1])) else {
+        panic!("a segunda fila ultrapassou o teto da raiz");
+    };
+    assert!(matches!(
+        error.cause(),
+        ReleaseError::Workspace(WorkspaceError::QuotaExceeded)
+    ));
+    assert_eq!(error.retained_count(), 0);
+    assert_eq!(fs::read(&other_path).unwrap(), other_before);
+    assert_eq!(fs::read_dir(&areas).unwrap().count(), 2);
     retry(&mut queue, &mut owners).unwrap();
+    assert_eq!(fs::read_dir(&areas).unwrap().count(), 0);
+    let mut next = other
+        .start_retaining_outputs(&areas, plans(&other, [LIMIT, 0]))
+        .unwrap();
+    other.interrupt_batch(&[1, 2]).unwrap();
+    retry(&mut other, &mut next).unwrap();
     assert_eq!(fs::read_dir(&areas).unwrap().count(), 0);
     assert!(queue
         .jobs()
