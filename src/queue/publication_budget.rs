@@ -8,14 +8,18 @@ const UNIT: usize = 64 * 1024;
 const LIMIT: usize = MAX_HISTORY_BYTES + 2 * MAX_TRACKED_BYTES;
 static ACTIVE: Mutex<usize> = Mutex::new(0);
 
-pub(super) struct Reservation<'a> {
+pub(crate) struct Reservation<'a> {
     pool: &'a Mutex<usize>,
     charge: usize,
     leases: Vec<biolab_native_quota::Lease>,
     pub(super) bound: usize,
 }
 
-pub(super) fn reserve(bytes: usize) -> Option<Reservation<'static>> {
+pub(crate) fn reserve(bytes: usize) -> Option<Reservation<'static>> {
+    // Limite por objeto da pré-alocação nativa, antes de criar pastas.
+    if bytes > MAX_HISTORY_BYTES {
+        return None;
+    }
     let mut reservation = acquire(&ACTIVE, bytes)?;
     reservation.leases = biolab_native_quota::reserve(
         biolab_native_quota::Pool::Publication,
@@ -38,7 +42,7 @@ fn acquire(pool: &Mutex<usize>, bound: usize) -> Option<Reservation<'_>> {
 }
 
 impl Reservation<'_> {
-    pub(super) fn prepare(&self, file: &std::fs::File) -> std::io::Result<bool> {
+    pub(crate) fn prepare(&self, file: &std::fs::File) -> std::io::Result<bool> {
         if !self.permits(file, 0)? {
             return Ok(false);
         }
@@ -61,7 +65,7 @@ impl Reservation<'_> {
         Ok(false)
     }
 
-    pub(super) fn permits(&self, file: &std::fs::File, bytes: usize) -> std::io::Result<bool> {
+    pub(crate) fn permits(&self, file: &std::fs::File, bytes: usize) -> std::io::Result<bool> {
         let info = file.metadata()?;
         if !info.is_file() || bytes > self.bound || info.len() != bytes as u64 {
             return Ok(false);

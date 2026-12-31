@@ -9,7 +9,7 @@ mod change;
 mod diff;
 pub mod fixture;
 pub mod history;
-mod publication_budget;
+pub(crate) mod publication_budget;
 mod review;
 pub mod scratch;
 mod storage;
