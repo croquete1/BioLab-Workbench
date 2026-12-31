@@ -169,6 +169,9 @@ impl Custody {
         // Armar antes de qualquer mutação. Abandonar o escritor, mesmo por
         // pânico, não permite recomeçar ou emitir uma prova de retoma.
         self.phase = Phase::WriteUnconfirmed;
+        if let Some(reservation) = &mut self.retention {
+            reservation.writing = true;
+        }
         self.inventory.create_parents(work, relative)?;
         let path = work.path.join(relative);
         let file = create_exclusive(&path)?;
@@ -275,7 +278,9 @@ impl Custody {
         if !self.site.still_absent() {
             return Err(WorkspaceError::IdentityChanged);
         }
-        self.retention = None;
+        if let Some(mut reservation) = self.retention.take() {
+            reservation.writing = false;
+        }
         Ok(())
     }
 
@@ -621,6 +626,15 @@ mod tests {
                 assert_eq!(fs::read(&file).unwrap(), b"axy");
                 fs::write(&file, b"abc").unwrap();
                 assert!(custody.finish(&mut work, &plan).is_err());
+                // Outra guarda continua viva. Abandonar a escrita incerta
+                // não deve permitir que um novo lote reutilize a parcela.
+                reserve(&mut plan).unwrap();
+                drop(custody);
+                assert!(matches!(
+                    reserve(&mut next),
+                    Err(WorkspaceError::WriteUnconfirmed)
+                ));
+                assert_eq!(fs::read(&file).unwrap(), b"abc");
             } else {
                 removal.unwrap();
                 reserve(&mut next).unwrap();

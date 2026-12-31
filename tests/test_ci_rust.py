@@ -81,7 +81,7 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 15)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (167 if platform == 'linux' else 169) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (168 if platform == 'linux' else 170) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 63 if platform == 'linux' else 61)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 133)
@@ -165,7 +165,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 710), ('win32', 707)):
+        for platform, expected in (('linux', 711), ('win32', 708)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -410,6 +410,7 @@ class RustCITests(unittest.TestCase):
                          'workspace::creation::tests::exclusive_open_failure_never_unlinks_a_foreign_marker',
                          'workspace::creation::tests::failed_marker_write_only_discards_a_verified_prefix',
                          'workspace::creation::tests::unexpected_bytes_or_siblings_block_marker_rollback',
+                         'workspace::retention::tests::another_process_cannot_reserve_the_root_until_the_last_owner_leaves',
                          'workspace::retention::tests::concurrent_batches_share_one_root_until_each_reservation_is_released',
                          'workspace::tests::original_marker_identity_is_required_even_before_handover',
                          'workspace::removal::tests::unpublished_cleanup_keeps_unexpected_entries_and_copied_markers',

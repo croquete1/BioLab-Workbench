@@ -180,6 +180,7 @@ COMMON = {
         'workspace::tests::cleanup_budget_counts_marker_and_nested_entries_before_deleting',
         'workspace::tests::failed_removal_is_not_retried_by_drop',
         'workspace::tests::byte_sum_fails_closed_at_the_boundary_and_on_overflow',
+        'workspace::retention::tests::another_process_cannot_reserve_the_root_until_the_last_owner_leaves',
         'workspace::retention::tests::concurrent_batches_share_one_root_until_each_reservation_is_released',
         'workspace::tests::original_marker_identity_is_required_even_before_handover',
         'workspace::writing::tests::failed_sync_after_last_chunk_cannot_complete_or_recover',
