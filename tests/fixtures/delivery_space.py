@@ -37,6 +37,7 @@ class Snapshot:
     root: Identity
     ids: tuple[Identity, ...]
     contents: tuple[bytes, bytes, bytes]
+    allocated: tuple[int, ...]
 
     @property
     def pair(self) -> bytes:
@@ -47,22 +48,42 @@ def snapshot(folder: Path) -> Snapshot:
     root = _identity(folder, directory=True)
     files = [folder / name for name in RECORDS]
     ids = tuple(_identity(path, directory=False) for path in files)
-    state, record, marker = (read_regular_file(path, MAX_RECORD) for path in files)
+    require(all(volume == root[0] for volume, _ in ids))
+    with ExitStack() as stack:
+        meters = tuple(stack.enter_context(_retain_file(path, identity))
+                       for path, identity in zip(files, ids, strict=True))
+        before = tuple(meter() for meter in meters)
+        state, record, marker = (read_regular_file(path, MAX_RECORD) for path in files)
+        require(tuple(meter() for meter in meters) == before)
+        allocated = _check_records(before, (state, record, marker))
     require(len(set(ids)) == len(files) and marker == b"biolab-queue-lock\t2\n")
     require(ids == tuple(_identity(path, directory=False) for path in files))
     require(b"===\n" not in state and b"===\n" not in record)
     require(_identity(folder, directory=True) == root)
-    return Snapshot(root, ids, (state, record, marker))
+    return Snapshot(root, ids, (state, record, marker), allocated)
+
+
+def _check_records(samples: tuple[tuple[int, int], ...], contents: tuple[bytes, ...]) -> tuple[int, ...]:
+    require(len(samples) == len(contents) == len(RECORDS))
+    for (length, allocated), data in zip(samples, contents, strict=True):
+        require(type(length) is int and length == len(data) <= MAX_RECORD)
+        require(type(allocated) is int and 0 <= allocated <= MAX_RECORD)
+    return tuple(size for _, size in samples)
 
 
 @contextmanager
-def _retain_file(path: Path, expected: Identity) -> Iterator[None]:
+def _retain_file(path: Path, expected: Identity) -> Iterator[Callable[[], tuple[int, int]]]:
     if sys.platform == "linux":
         handle = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
         try:
-            info = os.fstat(handle)
-            require((info.st_dev, info.st_ino) == expected)
-            yield
+            def measure() -> tuple[int, int]:
+                info = os.fstat(handle)
+                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+                require((info.st_dev, info.st_ino) == expected)
+                return info.st_size, info.st_blocks * 512
+
+            measure()
+            yield measure
         finally:
             os.close(handle)
     else:
@@ -79,8 +100,13 @@ def _retain_file(path: Path, expected: Identity) -> Iterator[None]:
             raise ctypes.WinError(ctypes.get_last_error())
         try:
             require(not os.get_handle_inheritable(handle))
-            require(observe_slots._identity(kernel, handle, directory=False, full_serial=True) == expected)
-            yield
+
+            def measure_windows() -> tuple[int, int]:
+                require(observe_slots._identity(kernel, handle, directory=False, full_serial=True) == expected)
+                return files.publication_size(kernel, handle)
+
+            measure_windows()
+            yield measure_windows
         finally:
             files._check(kernel.CloseHandle(handle))
 
@@ -96,6 +122,9 @@ def retain(folder: Path, original: Snapshot) -> Iterator[None]:
         yield
         current = snapshot(folder)
         require(current.root == original.root)
+        require(current.allocated[2] == original.allocated[2])
+        # Os dois nomes substituídos continuam retidos. Contar o marcador uma vez.
+        require(sum(original.allocated[:2]) + sum(current.allocated) <= 5 * MAX_RECORD)
         require(not set(original.ids[:2]) & set(current.ids[:2]) and original.ids[2] == current.ids[2])
 
 

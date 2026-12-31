@@ -60,7 +60,7 @@ def _check(value) -> None:
         raise ctypes.WinError(ctypes.get_last_error())
 
 
-def _verify(kernel, handle: int, total: int, *, reserved: bool = False) -> int:
+def _standard(kernel, handle: int) -> _Standard:
     info = _Standard()
     tag = (w.DWORD * 2)()
     _check(kernel.GetFileInformationByHandleEx(
@@ -70,6 +70,18 @@ def _verify(kernel, handle: int, total: int, *, reserved: bool = False) -> int:
         handle, FILE_ATTRIBUTE_TAG_INFO, tag, ctypes.sizeof(tag),
     ))
     require(not info.directory and info.links == 1 and not tag[0] & SPARSE_REPARSE_COMPRESSED)
+    return info
+
+
+def publication_size(kernel, handle: int) -> tuple[int, int]:
+    info = _standard(kernel, handle)
+    # Um documento residente no registo NTFS pode ocupar zero clusters.
+    require(not info.pending)
+    return info.length, info.allocation
+
+
+def _verify(kernel, handle: int, total: int, *, reserved: bool = False) -> int:
+    info = _standard(kernel, handle)
     require(info.allocation == total and info.length == (0 if reserved else total))
     return info.allocation
 

@@ -409,11 +409,32 @@ class EchoStorageTests(unittest.TestCase):
     def test_queue_confirmation_revoked_on_ambiguous_pair(self):
         from tests.fixtures import delivery_space as space
 
+        data = (b"a", b"b", b"c")
+        limit = space.MAX_RECORD
+        self.assertEqual(space._check_records(((1, 0), (1, 4096), (1, limit)), data), (0, 4096, limit))
+        for bad in ((1, -1), (2, 0), (1, limit + 1), (1, True)):
+            with self.assertRaises(ObservationError):
+                space._check_records((bad, (1, 0), (1, 0)), data)
+
         with tempfile.TemporaryDirectory() as parent:
             folder = Path(parent)
             site = space.Site(folder, folder, None, None, space._identity(folder, directory=True), lambda: None)
             state, record, marker = (folder / name for name in space.RECORDS)
             marker.write_bytes(b"biolab-queue-lock\t2\n")
+            if sys.platform == "win32":
+                import msvcrt
+                from tests.fixtures import extent_windows as files
+
+                record.write_bytes(b"proof\n")
+                with state.open("xb") as writer:
+                    kernel = files._api()
+                    handle = msvcrt.get_osfhandle(writer.fileno())
+                    files._preallocate(kernel, handle, 2 * limit)
+                    self.assertEqual(files.publication_size(kernel, handle), (0, 2 * limit))
+                    with self.assertRaises(ObservationError):
+                        space.snapshot(folder)
+                    self.assertEqual(files.publication_size(kernel, handle), (0, 2 * limit))
+                state.unlink()
             for changed in (state, record):
                 state.write_bytes(b"state\n")
                 record.write_bytes(b"proof\n")
