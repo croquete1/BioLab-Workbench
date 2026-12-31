@@ -13,7 +13,7 @@ mod outcomes;
 use super::super::limits::probe_in;
 use super::{
     check_publication, contract, exited, fixture_command, kill_storage, receive, receive_end,
-    send_frame, start_owner, AttemptId, ChildGuard, EchoQueue, Store, TaskWorkspace, CHILD, EMPTY,
+    send_frame, AttemptId, ChildGuard, EchoQueue, Store, TaskWorkspace, CHILD, EMPTY,
     MAX_RESERVED_BYTES, MAX_SLOTS, SLOT_BYTES,
 };
 use biolab_core::queue::scratch::{echo::SHARED_QUEUE_SLOTS, ScratchError, ScratchQueue};
@@ -151,12 +151,12 @@ fn reserve_and_wait() -> ! {
 
 #[test]
 fn both_loss_orders_release_only_their_own_part_of_the_volume() {
-    let _capacity = crate::contracts::disposable::capacity();
+    let capacity = crate::contracts::disposable::schedule::full();
     if std::env::var(CHILD).as_deref() == Ok("active") {
         reserve_and_wait();
     }
     for owner_first in [true, false] {
-        loss(owner_first);
+        loss(&capacity, owner_first);
     }
 }
 
@@ -170,7 +170,15 @@ fn shared_witness(delivery: &Path) -> ChildGuard {
     ))
 }
 
-fn loss(owner_first: bool) {
+// O filho ocupa as 31 parcelas da fila e a da entrega. Exigir os quatro
+// grupos antes de preparar o cenário e iniciar qualquer relógio da prova.
+type FullCapacity = [std::sync::MutexGuard<'static, ()>; 4];
+
+fn start_owner(_capacity: &FullCapacity, folder: &Path) -> (ChildGuard, Vec<u8>) {
+    super::start_owner(CASE, folder)
+}
+
+fn loss(capacity: &FullCapacity, owner_first: bool) {
     let store = prepare(true);
     let mut initial = create(&store);
     let folder = store.queue.parent().unwrap();
@@ -180,7 +188,7 @@ fn loss(owner_first: bool) {
     let mut input = child.stdin.take().unwrap();
     let (mut watch, signal) = initial.watch_next(1, child).unwrap();
     drop(initial);
-    let (mut owner, message) = start_owner(CASE, folder);
+    let (mut owner, message) = start_owner(capacity, folder);
     let owner = owner.0.as_mut().unwrap();
     measure(&store, SHARED_QUEUE_SLOTS, 0);
     input.write_all(&message).unwrap();

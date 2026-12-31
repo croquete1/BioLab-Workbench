@@ -2,7 +2,7 @@
 use super::{
     close_without_decision, create, id, kill_storage, launch, measure, open, plan, prepare,
     receive, refused, selection, start_owner, Duration, EchoQueue, Instant, Partial, State,
-    WatchChannel, CASE, EMPTY, SHARED_QUEUE_SLOTS,
+    WatchChannel, EMPTY, SHARED_QUEUE_SLOTS,
 };
 use biolab_core::exchange::encode_request;
 use std::io::{ErrorKind, Write};
@@ -24,7 +24,7 @@ fn no_notice(signal: WatchChannel) {
 
 #[test]
 fn the_guard_never_releases_input_after_the_original_deadline() {
-    let _capacity = crate::contracts::disposable::capacity();
+    let capacity = crate::contracts::disposable::schedule::full();
     let store = prepare(true);
     let mut initial = create(&store);
     let budget = Duration::from_secs(initial.descriptor().requirements.timeout_s);
@@ -33,7 +33,7 @@ fn the_guard_never_releases_input_after_the_original_deadline() {
     let (mut guard, channel) = initial.guard_next_delivery(1, child).unwrap();
     let expiry = Instant::now() + budget;
     drop(initial);
-    let (mut owner, frame) = start_owner(CASE, store.queue.parent().unwrap());
+    let (mut owner, frame) = start_owner(&capacity, store.queue.parent().unwrap());
     let before = store.pair();
     measure(&store, SHARED_QUEUE_SLOTS, 0);
     std::thread::sleep(expiry.saturating_duration_since(Instant::now()));

@@ -3,7 +3,7 @@
 #[path = "input.rs"]
 mod input;
 
-use super::super::{kill_storage, start_owner, AttemptId, CASE, SHARED_QUEUE_SLOTS};
+use super::super::{kill_storage, start_owner, AttemptId, FullCapacity, SHARED_QUEUE_SLOTS};
 use super::{
     arm_both, begin, create, data, launch, measure, open, prepare, receive, require_wrong_channel,
     succeed, Active, ChildGuard, DeliveryChoice, DeliveryResult, EchoQueue, ProcessCleanup, State,
@@ -115,6 +115,7 @@ impl<'a> Partial<'a> {
 }
 
 fn lose_storage<'a>(
+    capacity: &FullCapacity,
     store: &Store,
     mut initial: EchoQueue,
     supervisor: &'a mut ChildGuard,
@@ -123,7 +124,7 @@ fn lose_storage<'a>(
     let child = supervisor.0.as_mut().unwrap();
     let (mut guard, signal) = initial.guard_next_delivery(1, child).unwrap();
     drop(initial);
-    let (mut owner, message) = start_owner(CASE, store.queue.parent().unwrap());
+    let (mut owner, message) = start_owner(capacity, store.queue.parent().unwrap());
     assert!(owner.0.as_mut().unwrap().try_wait().unwrap().is_none());
     let mut input = guard.take_input(&signal, &message).unwrap_or_else(|cause| {
         panic!(
@@ -160,11 +161,11 @@ fn lose_storage<'a>(
 
 #[test]
 fn losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_attempt() {
-    let _capacity = crate::contracts::disposable::capacity();
+    let capacity = crate::contracts::disposable::schedule::full();
     let store = prepare(true);
     let initial = create(&store);
     let mut observer = super::outside(&store, "lose-stop");
-    let (pending, review) = lose_storage(&store, initial, &mut observer);
+    let (pending, review) = lose_storage(&capacity, &store, initial, &mut observer);
     let before = store.pair();
     let (_stop, exit, result) = pending.stop(review, false);
     assert!(exit.success());
@@ -193,11 +194,11 @@ fn losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_
 
 #[test]
 fn the_original_supervisor_stops_after_abrupt_storage_loss_and_preserves_every_sibling() {
-    let _capacity = crate::contracts::disposable::capacity();
+    let capacity = crate::contracts::disposable::schedule::full();
     let store = prepare(true);
     let initial = create(&store);
     let mut supervisor = launch(&store);
-    let (pending, review) = lose_storage(&store, initial, &mut supervisor);
+    let (pending, review) = lose_storage(&capacity, &store, initial, &mut supervisor);
     let items = selection(SHARED_QUEUE_SLOTS as u64, 1);
     let before = store.pair();
     let (stop, result) = pending.send(review, false);
