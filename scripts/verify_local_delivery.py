@@ -81,6 +81,29 @@ def _finish(child: subprocess.Popen, code: int) -> bytes:
     return bytes(data)
 
 
+def _linux_contender(binary: Path, occupied: Site) -> None:
+    from tests.fixtures.delivery_tree import VOLUME_REFUSED, _environment
+
+    require(sys.platform == "linux")
+    with area(tmpfs=False) as other:
+        require(not other.storage.samefile(occupied.storage))
+        env = _environment(other.folder, other.storage)
+        with subprocess.Popen(
+            [binary], cwd=other.folder, env=env, close_fds=True, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ) as child:
+            try:
+                write_complete(child.stdin, b"S")
+                child.stdin.close()
+                require(_finish(child, VOLUME_REFUSED) == b"")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+        other.empty()
+        require(set(os.listdir(other.folder)) == {"shared"})
+
+
 def _exercise(binary: Path, site: Site, case: Case) -> None:
     with observe(binary, site.folder, site.storage) as owner, ExitStack() as stack:
         child = owner.process
@@ -91,6 +114,9 @@ def _exercise(binary: Path, site: Site, case: Case) -> None:
         site.full()
         if case is Case.SUCCESS and site.contender is not None:
             require_refusal(binary, site.contender.parent, site.contender, busy=True)
+            site.full()
+        elif case is Case.SUCCESS and sys.platform == "linux":
+            _linux_contender(binary, site)
             site.full()
         require(child.poll() is None)
         if case is Case.LOST:

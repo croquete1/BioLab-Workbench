@@ -18,7 +18,7 @@ const REFUSED: u8 = 24;
 const UNCONFIRMED: u8 = 26;
 const WITNESS_LOST: u8 = 28;
 const CONTROLLER_LOST: u8 = 29;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 const VOLUME_REFUSED: u8 = 30;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -332,6 +332,20 @@ fn run(refusal: &mut u8) -> Result<u8> {
             return Ok(VOLUME_REFUSED);
         }
         contract.with_windows_meter(meter::sample)
+    };
+    // Um nome abstrato local para todos os donos integrados no mesmo
+    // namespace Linux, mesmo em volumes distintos. Sem envio nem leitura.
+    // A reserva acompanha o dono, nunca o trabalhador.
+    #[cfg(target_os = "linux")]
+    let _admission = {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixDatagram};
+        let address = SocketAddr::from_abstract_name(b"biolab.f02.guarded-echo.v1")?;
+        match UnixDatagram::bind_addr(&address) {
+            Ok(lease) => lease,
+            Err(error) if error.kind() == io::ErrorKind::AddrInUse => return Ok(VOLUME_REFUSED),
+            Err(error) => return Err(error.into()),
+        }
     };
     if role == b'R' {
         return reopen(state, &root, &contract, deadline);
