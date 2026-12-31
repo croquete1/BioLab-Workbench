@@ -40,3 +40,13 @@ A aplicação visual, a política de execução, as reservas e os adaptadores ci
 - **Registo de execução:** ID de tarefa, âmbito, aprovação, versão/commit, parâmetros, inputs/outputs, hash, duração, uso de recursos, estado, erro e referência científica.
 - **Estados de execução:** em fila, em curso, concluído, falhou, cancelado e interrompido. **Estados de interpretação:** não avaliado, inconclusivo, consistente/inconsistente com referência; nunca “medicamento aprovado”.
 - **Modelo de ameaça inicial:** código de terceiros, conteúdo externo malicioso, fuga de dados, consumo de recursos, resultados adulterados e utilização indevida. Operações privilegiadas e funções de risco fora do âmbito inicial.
+
+## Decisão F02.3 sobre reservas nativas
+
+A revisão técnica não independente foi autorizada pelo proprietário para as correções de quotas e isolamento da F02.3. O merge fica com o proprietário. Mantêm-se a revisão posterior, a validação por plataforma e as restrições de execução e divulgação científica.
+
+O núcleo mantém a proibição de código Rust inseguro. A biblioteca própria biolab-native-quota 0.1.0 (Apache-2.0) isola a interface nativa. Em Windows usa eventos nomeados globais sem herança e FileStandardInfo no identificador do ficheiro. Em Linux x86-64 reserva nomes abstratos AF_UNIX no espaço de nomes de rede com descritores CLOEXEC, sem escuta nem troca de mensagens. O último fecho liberta cada posição. Um processo externo pode ocupar nomes e causar recusa de serviço. Os nomes não concedem permissões. A indisponibilidade da primitiva recusa a reserva.
+
+O contador local isolado permitia duplicar o orçamento. Um ficheiro de coordenação por pasta não abrange outras filas e exige reconciliar substituições e resíduos. As posições nativas dispensam um serviço, mas custam até 672 identificadores por domínio. Validar a ABI e a libertação após falha em cada plataforma. A fronteira não se estende entre espaços de nomes Linux, máquinas ou versões antigas. Antes da atualização, terminar donos antigos e reconciliar os objetos retidos. O formato persistente não muda.
+
+A reserva cobre escritores cooperantes durante a operação. O limite de armazenamento total, incluindo históricos já publicados, metadados, perfis, picos e resíduos após falha, exige ainda uma quota física do volume e isolamento de todos os escritores. A F02.3 continua aberta.

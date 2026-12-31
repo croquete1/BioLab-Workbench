@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index'
 # Atualizar deliberadamente no mesmo PR que revê Cargo.toml/Cargo.lock.
 PACKAGES = [
-    dict(name='biolab-core', version='0.1.0', dependencies=['winapi-util']),
+    dict(name='biolab-core', version='0.1.0', dependencies=['biolab-native-quota', 'winapi-util']),
+    dict(name='biolab-native-quota', version='0.1.0'),
     dict(name='winapi-util', version='0.1.11', source=REGISTRY,
          checksum='c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22',
          dependencies=['windows-sys']),
@@ -46,7 +47,7 @@ class DependencyLockTests(unittest.TestCase):
         self.assertEqual(package['name'], 'biolab-core')
         self.assertEqual(package['version'], '0.1.0')
         self.assertEqual(manifest.get('target'), TARGET)
-        self.assertEqual(manifest['dependencies'], {})
+        self.assertEqual(manifest['dependencies'], {'biolab-native-quota': {'path': 'src/native-quota', 'version': '=0.1.0'}})
 
     def test_reviewed_lock_and_manifest(self):
         self.assert_lock_contract(self.lock)

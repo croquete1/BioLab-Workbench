@@ -4,7 +4,7 @@ mod continuity;
 #[path = "contracts/custodian.rs"]
 mod custodian;
 #[path = "contracts/disposable.rs"]
-mod disposable;
+pub(crate) mod disposable;
 #[path = "../../examples/support/fixture_log.rs"]
 mod envelope;
 #[path = "contracts/limits.rs"]

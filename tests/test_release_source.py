@@ -688,6 +688,9 @@ class ReleaseSourceTests(unittest.TestCase):
         self.assertEqual(root['licenses'], [{'license': {'id': 'Apache-2.0'}}])
         self.assertIn({'name': 'biolab:commit', 'value': self.commit}, root['properties'])
         found = {(item['name'], item['version']): item for item in sbom['components']}
+        native = found.pop(('biolab-native-quota', '0.1.0'))
+        self.assertEqual(native['licenses'], [{'license': {'id': 'Apache-2.0'}}])
+        self.assertIn({'name': 'biolab:commit', 'value': self.commit}, native['properties'])
         self.assertEqual(set(found), set(release_source.DEPENDENCIES))
         for key, item in found.items():
             self.assertEqual(item['licenses'], [{'expression': release_source.DEPENDENCIES[key][0]}])
@@ -709,7 +712,7 @@ class ReleaseSourceTests(unittest.TestCase):
                            ('lockfile v3', LOCK.replace('version = 4', 'version = 3', 1)),
                            # Mesmo conjunto de pacotes, grafo ou referências diferentes.
                            ('sem aresta própria', LOCK.replace(
-                               'dependencies = [\n "winapi-util",\n]\n', '', 1)),
+                               'dependencies = [\n "biolab-native-quota",\n "winapi-util",\n]\n', '', 1)),
                            ('aresta trocada', LOCK.replace(' "windows-sys",\n', ' "windows-link",\n', 1)),
                            ('aresta duplicada', LOCK.replace(
                                ' "windows-sys",\n', ' "windows-sys",\n "windows-sys",\n', 1)),
@@ -722,7 +725,7 @@ class ReleaseSourceTests(unittest.TestCase):
                            ('campo extra', LOCK.replace(
                                'name = "windows-link"\n', 'name = "windows-link"\nextra = 1\n', 1)),
                            ('tipo inesperado', LOCK.replace(
-                               'dependencies = [\n "winapi-util",\n]', 'dependencies = "winapi-util"', 1)),
+                               'dependencies = [\n "biolab-native-quota",\n "winapi-util",\n]', 'dependencies = "winapi-util"', 1)),
                            ('secção extra', LOCK + '\n[metadata]\nx = "y"\n'),
                            ('checksum de outro pino', LOCK.replace(
                                'c2a7b1c03c876122', 'c2a7b1c03c876123', 1))):

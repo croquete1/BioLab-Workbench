@@ -22,7 +22,7 @@ use std::process::{self, Command, Stdio};
 use std::time::Duration;
 
 #[path = "../../fixtures/scratch_capacity.rs"]
-mod schedule;
+pub(crate) mod schedule;
 pub(super) use schedule::capacity;
 
 struct Store {

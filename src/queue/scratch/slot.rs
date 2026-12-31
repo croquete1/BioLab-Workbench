@@ -208,7 +208,10 @@ fn check_extent(file: &File, bytes: u64) -> Result<FileId, WorkspaceError> {
     use std::os::windows::fs::MetadataExt;
     const SPARSE_OR_COMPRESSED: u32 = 0x200 | 0x800;
     let info = file.metadata()?;
-    if !info.is_file() || info.len() != bytes || info.file_attributes() & SPARSE_OR_COMPRESSED != 0
+    if !info.is_file()
+        || info.len() != bytes
+        || info.file_attributes() & (SPARSE_OR_COMPRESSED | 0x400) != 0
+        || biolab_native_quota::allocation(file, bytes)? != bytes
     {
         return Err(WorkspaceError::IdentityChanged);
     }

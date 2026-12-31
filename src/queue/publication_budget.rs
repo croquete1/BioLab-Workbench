@@ -11,11 +11,18 @@ static ACTIVE: Mutex<usize> = Mutex::new(0);
 pub(super) struct Reservation<'a> {
     pool: &'a Mutex<usize>,
     charge: usize,
+    leases: Vec<biolab_native_quota::Lease>,
     pub(super) bound: usize,
 }
 
 pub(super) fn reserve(bytes: usize) -> Option<Reservation<'static>> {
-    acquire(&ACTIVE, bytes)
+    let mut reservation = acquire(&ACTIVE, bytes)?;
+    reservation.leases = biolab_native_quota::reserve(
+        biolab_native_quota::Pool::Publication,
+        reservation.charge / UNIT,
+    )
+    .ok()?;
+    Some(reservation)
 }
 
 fn acquire(pool: &Mutex<usize>, bound: usize) -> Option<Reservation<'_>> {
@@ -25,6 +32,7 @@ fn acquire(pool: &Mutex<usize>, bound: usize) -> Option<Reservation<'_>> {
     Some(Reservation {
         pool,
         charge,
+        leases: Vec::new(),
         bound,
     })
 }
@@ -44,7 +52,8 @@ impl Reservation<'_> {
         {
             use std::os::windows::fs::MetadataExt;
             const SPARSE_OR_COMPRESSED: u32 = 0x200 | 0x800;
-            Ok(info.file_attributes() & SPARSE_OR_COMPRESSED == 0)
+            Ok(info.file_attributes() & (SPARSE_OR_COMPRESSED | 0x400) == 0
+                && biolab_native_quota::allocation(file, info.len())? <= self.charge as u64)
         }
         #[cfg(not(any(windows, target_os = "linux")))]
         Ok(false)

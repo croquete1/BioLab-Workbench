@@ -1,6 +1,6 @@
 //! Quatro grupos de oito parcelas para os cenários pequenos.
 //! Quem usa o teto inteiro adquire os quatro sempre pela mesma ordem.
-//! Cada processo de teste tem o seu contador real e o seu escalonamento.
+//! A coordenação local inclui ensaios que delegam as reservas noutro processo.
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

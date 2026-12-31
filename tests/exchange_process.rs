@@ -211,6 +211,8 @@ fn finish_before(mut guard: ChildGuard, timeout: Duration) -> Invocation {
 
 #[test]
 fn integrated_queue_observes_quota_and_original_processes_before_publication() {
+    // O dono externo concorre agora pelas mesmas 32 parcelas da bateria.
+    let _capacity = contracts::disposable::schedule::full();
     let mut command = local_command(fixture_python());
     // O controlador compila os dois alvos fixos com Cargo offline. Conservar
     // a toolchain desta bateria, nunca relançar os testes a partir do teste.
