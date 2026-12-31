@@ -120,6 +120,9 @@ fn stage<'a>(
     if !candidate.reservation.permits(&writer, 0)? || writer.stream_position()? != 0 {
         return Err(QueueError::DocumentChanged);
     }
+    if !candidate.reservation.prepare(&writer)? {
+        return Err(QueueError::PublicationCapacity);
+    }
     candidate.expected = Some(bytes);
     if let Err(error) = writer.write_all(bytes) {
         candidate.expected = writer

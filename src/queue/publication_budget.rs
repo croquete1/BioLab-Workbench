@@ -38,6 +38,29 @@ fn acquire(pool: &Mutex<usize>, bound: usize) -> Option<Reservation<'_>> {
 }
 
 impl Reservation<'_> {
+    pub(super) fn prepare(&self, file: &std::fs::File) -> std::io::Result<bool> {
+        if !self.permits(file, 0)? {
+            return Ok(false);
+        }
+        biolab_native_quota::prepare(file, self.charge)?;
+        self.ready(file)
+    }
+
+    pub(super) fn ready(&self, file: &std::fs::File) -> std::io::Result<bool> {
+        if !self.permits(file, 0)? {
+            return Ok(false);
+        }
+        #[cfg(windows)]
+        return Ok(biolab_native_quota::allocation(file, 0)? == self.charge as u64);
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Ok(file.metadata()?.blocks().checked_mul(512) == Some(self.charge as u64))
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        Ok(false)
+    }
+
     pub(super) fn permits(&self, file: &std::fs::File, bytes: usize) -> std::io::Result<bool> {
         let info = file.metadata()?;
         if !info.is_file() || bytes > self.bound || info.len() != bytes as u64 {

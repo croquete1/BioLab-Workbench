@@ -60,6 +60,19 @@ fn a_failed_strict_creation_cannot_be_reinterpreted_as_an_empty_legacy_queue() {
 fn recycled_objects_are_held_empty_until_a_distinct_publication_is_ready() {
     crate::queue::publication_budget::check_contention();
     let home = TaskWorkspace::create(&std::env::temp_dir(), "recycled").unwrap();
+    let probe = home.path().join("allocation");
+    {
+        let mut file = create_exclusive(&probe).unwrap();
+        let lease = crate::queue::publication_budget::reserve(65537).unwrap();
+        assert!(!lease.ready(&file).unwrap());
+        assert!(lease.prepare(&file).unwrap());
+        assert_eq!(file.metadata().unwrap().len(), 0);
+        assert!(lease.ready(&file).unwrap());
+        file.write_all(b"owned").unwrap();
+        assert!(!lease.prepare(&file).unwrap());
+    }
+    assert_eq!(fs::read(&probe).unwrap(), b"owned");
+    fs::remove_file(probe).unwrap();
     let path = home.path().join("queue");
     fs::write(&path, "original").unwrap();
     let occupied = name(&path, 1);

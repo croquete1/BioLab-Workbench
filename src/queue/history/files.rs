@@ -237,6 +237,13 @@ impl Destination {
             reservation,
         };
         staged.check()?;
+        if !staged
+            .reservation
+            .prepare(staged.file.as_ref().ok_or(FileUnavailable)?)
+            .map_err(|_| FileUnavailable)?
+        {
+            return Err(HistoryError::PublicationCapacity);
+        }
         Ok(staged)
     }
 }
@@ -287,15 +294,13 @@ impl StagedFile<'_> {
             return Err(HistoryError::TooLarge);
         }
         self.check()?;
-        let mut file = self.file.take().ok_or(FileUnavailable)?;
-        if !self
-            .reservation
-            .permits(&file, 0)
-            .map_err(|_| FileUnavailable)?
+        let file = self.file.as_mut().ok_or(FileUnavailable)?;
+        if !self.reservation.ready(file).map_err(|_| FileUnavailable)?
             || file.stream_position().map_err(|_| FileUnavailable)? != 0
         {
             return Err(DestinationChanged);
         }
+        let mut file = self.file.take().ok_or(FileUnavailable)?;
         if file.write_all(bytes).is_err() {
             let prefix = file
                 .stream_position()

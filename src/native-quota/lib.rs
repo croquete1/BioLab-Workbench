@@ -37,6 +37,14 @@ pub fn reserve(pool: Pool, count: usize) -> io::Result<Vec<Lease>> {
 #[cfg(windows)]
 pub use os::allocation;
 
+/// Reservar blocos sem alterar o comprimento lógico de um temporário exclusivo.
+pub fn prepare(file: &std::fs::File, bytes: usize) -> io::Result<()> {
+    if bytes == 0 || bytes > 32 * 1024 * 1024 || file.metadata()?.len() != 0 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    os::prepare(file, bytes as i64)
+}
+
 #[cfg(windows)]
 mod os {
     use std::{
@@ -63,6 +71,12 @@ mod os {
             buf: *mut Standard,
             size: u32,
         ) -> i32;
+        fn SetFileInformationByHandle(
+            file: *mut c_void,
+            class: i32,
+            buf: *const i64,
+            size: u32,
+        ) -> i32;
         fn CreateEventW(
             attributes: *const c_void,
             manual: i32,
@@ -70,6 +84,15 @@ mod os {
             name: *const u16,
         ) -> *mut c_void;
         fn GetLastError() -> u32;
+    }
+
+    pub fn prepare(file: &File, bytes: i64) -> io::Result<()> {
+        // SAFETY: FileAllocationInfo (5) lê um LARGE_INTEGER alinhado.
+        // O identificador e o valor permanecem válidos durante a chamada.
+        if unsafe { SetFileInformationByHandle(file.as_raw_handle(), 5, &bytes, 8) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     pub fn allocation(file: &File, length: u64) -> io::Result<u64> {
@@ -120,12 +143,21 @@ mod os {
         os::fd::{AsRawFd, FromRawFd, OwnedFd},
     };
     pub type Handle = OwnedFd;
+    pub fn prepare(file: &std::fs::File, bytes: i64) -> io::Result<()> {
+        // SAFETY: Linux x86-64, off_t de 64 bits, FALLOC_FL_KEEP_SIZE.
+        // O descritor continua aberto e o intervalo é positivo e limitado.
+        if unsafe { fallocate(file.as_raw_fd(), 1, 0, bytes) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
     #[repr(C)]
     struct Address {
         family: u16,
         path: [u8; 108],
     }
     extern "C" {
+        fn fallocate(fd: i32, mode: i32, offset: i64, length: i64) -> i32;
         fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
         fn bind(fd: i32, addr: *const Address, len: u32) -> i32;
     }
@@ -159,6 +191,9 @@ mod os {
 #[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
 mod os {
     pub type Handle = ();
+    pub fn prepare(_: &std::fs::File, _: i64) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
     pub fn claim(_: &str) -> std::io::Result<Option<Handle>> {
         Err(std::io::ErrorKind::Unsupported.into())
     }
