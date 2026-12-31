@@ -42,6 +42,7 @@ COMMON = {
         'queue::scratch::allocation::tests::allocation_coverage_is_exact_per_object_even_when_totals_agree',
         'queue::scratch::slot::tests::a_shorter_neighbour_blocks_every_delivery_until_reopening',
         'queue::scratch::slot::tests::exact_delivery_also_requires_an_intact_unused_tail_and_position',
+        'queue::scratch::slot::tests::reservations_require_the_original_volume_directory_and_distinct_objects',
         'queue::scratch::echo::tests::lost_publication_after_verified_echo_releases_the_reservation_and_never_issues_again',
         'queue::storage::checkpoint::tests::a_changed_hidden_submission_invalidates_a_review_even_when_reports_are_identical',
         'queue::storage::checkpoint::tests::an_impossible_hidden_image_is_preserved_instead_of_settled_on_reopen',

@@ -192,6 +192,7 @@ pub struct ScratchQueue {
     slots: BTreeMap<u64, Slot>,
     #[cfg(windows)]
     meter: Option<allocation::WindowsMeter>,
+    root_id: FileId,
     _lease: Lease,
     revision: Arc<()>,
     root: PathBuf,
@@ -205,13 +206,16 @@ fn check_directory<'a>(
     slots: impl Iterator<Item = &'a Slot>,
 ) -> Result<(), ScratchError> {
     let mut names = HashSet::new();
+    let mut objects = HashSet::new();
     for (index, slot) in slots.enumerate() {
         if index >= MAX_SLOTS {
             return Err(WorkspaceError::QuotaExceeded.into());
         }
         // Uma reserva perdida compromete a capacidade comum, mesmo se
         // a próxima entrega pertence a outra tentativa.
-        slot.check()?;
+        if !objects.insert(slot.identity()?) {
+            return Err(ScratchError::AllocationUnconfirmed);
+        }
         if let Some(name) = slot.visible_name() {
             if !names.insert(name) {
                 return Err(ScratchError::UnexpectedEntry);
@@ -333,6 +337,7 @@ impl ScratchQueue {
         let mut store = Self {
             #[cfg(windows)]
             meter: None,
+            root_id: directory.id,
             _lease: lease,
             adapter,
             revision: Arc::new(()),
@@ -465,7 +470,7 @@ impl ScratchQueue {
                 self.queue.reopen_required = true;
                 return Err(error.into());
             }
-            reserved.insert(id, Slot::reserve(&self.root, data)?);
+            reserved.insert(id, Slot::reserve(&self.root, self.root_id, data)?);
         }
         self.check_capacity(&reserved)?;
         let last = entries.last().ok_or(ScratchError::Selection)?.0;
