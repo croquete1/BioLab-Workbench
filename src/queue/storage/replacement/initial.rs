@@ -63,6 +63,7 @@ impl<'a> InitialDocument<'a> {
         fs::hard_link(&self.candidate.path, self.path)?;
         self.candidate.expected = None;
         self.unlink_private_name(&mut original).map_err(uncertain)?;
+        self.candidate.reservation.confirm_removed();
         let published =
             verified_file(self.path, self.id(), self.bytes, self.bytes.len()).map_err(uncertain)?;
         Ok((self.id(), published))

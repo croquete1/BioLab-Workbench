@@ -221,13 +221,14 @@ impl Destination {
         if bound > MAX_HISTORY_BYTES {
             return Err(HistoryError::TooLarge);
         }
-        let reservation = crate::queue::publication_budget::reserve(bound)
+        let mut reservation = crate::queue::publication_budget::reserve(bound)
             .ok_or(HistoryError::PublicationCapacity)?;
         self.check()?;
         let temp = self
             .path
             .with_file_name(format!(".biolab-history-{}.tmp", unique_suffix()));
         let file = create_exclusive(&temp).map_err(|_| FileUnavailable)?;
+        reservation.track_private();
         let id = handle_id(&file).map_err(|_| FileUnavailable)?;
         let staged = StagedFile {
             target: self,
@@ -267,7 +268,7 @@ impl StagedFile<'_> {
         Ok(())
     }
 
-    fn remove_private(&self, bytes: &[u8]) -> Result<(), HistoryError> {
+    fn remove_private(&mut self, bytes: &[u8]) -> Result<(), HistoryError> {
         if storage_parent(&self.temp, self.target.root).ok() != Some(self.target.parent) {
             return Err(DestinationChanged);
         }
@@ -277,11 +278,13 @@ impl StagedFile<'_> {
         self.unlink()
     }
 
-    fn unlink(&self) -> Result<(), HistoryError> {
+    fn unlink(&mut self) -> Result<(), HistoryError> {
         if storage_parent(&self.temp, self.target.root).ok() != Some(self.target.parent) {
             return Err(DestinationChanged);
         }
-        fs::remove_file(&self.temp).map_err(|_| FileUnavailable)
+        fs::remove_file(&self.temp).map_err(|_| FileUnavailable)?;
+        self.reservation.confirm_removed();
+        Ok(())
     }
 
     pub(super) fn publish(self, bytes: &[u8]) -> Result<(), HistoryError> {

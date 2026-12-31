@@ -6,11 +6,15 @@ use std::sync::Mutex;
 // ocupa pelo menos uma unidade. A unidade não mede os blocos do volume.
 const UNIT: usize = 64 * 1024;
 const LIMIT: usize = MAX_HISTORY_BYTES + 2 * MAX_TRACKED_BYTES;
+// Até 640 posições. Sem prova de remoção, só o fim do processo
+// termina a exclusão nativa. Não guardar nomes nem conteúdo.
+static RESIDUES: Mutex<Vec<biolab_native_quota::Lease>> = Mutex::new(Vec::new());
 static ACTIVE: Mutex<usize> = Mutex::new(0);
 
 pub(crate) struct Reservation<'a> {
     pool: &'a Mutex<usize>,
     charge: usize,
+    pending: bool,
     leases: Vec<biolab_native_quota::Lease>,
     pub(super) bound: usize,
 }
@@ -37,11 +41,20 @@ fn acquire(pool: &Mutex<usize>, bound: usize) -> Option<Reservation<'_>> {
         pool,
         charge,
         leases: Vec::new(),
+        pending: false,
         bound,
     })
 }
 
 impl Reservation<'_> {
+    pub(crate) fn track_private(&mut self) {
+        self.pending = true;
+    }
+
+    pub(crate) fn confirm_removed(&mut self) {
+        self.pending = false;
+    }
+
     pub(crate) fn prepare(&self, file: &std::fs::File) -> std::io::Result<bool> {
         if !self.permits(file, 0)? {
             return Ok(false);
@@ -96,10 +109,22 @@ impl Reservation<'_> {
 
 impl Drop for Reservation<'_> {
     fn drop(&mut self) {
+        if self.pending {
+            RESIDUES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .append(&mut self.leases);
+            return;
+        }
         if let Ok(mut used) = self.pool.lock() {
             *used -= self.charge;
         }
     }
+}
+
+#[cfg(test)]
+pub(crate) fn retained_units() -> usize {
+    RESIDUES.lock().unwrap().len()
 }
 
 #[cfg(test)]
@@ -127,4 +152,12 @@ pub(super) fn check_contention() {
     assert!(!empty.fits_blocks(u64::MAX));
     drop(empty);
     assert!(acquire(&pool, LIMIT).is_some());
+    let mut cleaned = acquire(&pool, UNIT).unwrap();
+    cleaned.track_private();
+    cleaned.confirm_removed();
+    drop(cleaned);
+    let mut abandoned = acquire(&pool, LIMIT).unwrap();
+    abandoned.track_private();
+    drop(abandoned);
+    assert!(acquire(&pool, 0).is_none());
 }

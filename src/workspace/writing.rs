@@ -169,7 +169,8 @@ impl Custody {
         self.inventory.check_budget(plan, relative, declared)?;
         self.verify(work, plan)?;
         let size = usize::try_from(declared).map_err(|_| WorkspaceError::QuotaExceeded)?;
-        let allocation = publication_budget::reserve(size).ok_or(WorkspaceError::QuotaExceeded)?;
+        let mut allocation =
+            publication_budget::reserve(size).ok_or(WorkspaceError::QuotaExceeded)?;
         let retained = self.contents.reserve(declared)?;
 
         // Armar antes de qualquer mutação. Abandonar o escritor, mesmo por
@@ -178,6 +179,7 @@ impl Custody {
         if let Some(reservation) = &mut self.retention {
             reservation.writing = true;
         }
+        allocation.track_private();
         self.allocations.push(allocation);
         self.inventory.create_parents(work, relative)?;
         let path = work.path.join(relative);
@@ -292,6 +294,9 @@ impl Custody {
         work.confirm_absence()?;
         if !self.site.still_absent() {
             return Err(WorkspaceError::IdentityChanged);
+        }
+        for allocation in &mut self.allocations {
+            allocation.confirm_removed();
         }
         self.allocations.clear();
         if let Some(mut reservation) = self.retention.take() {
@@ -659,7 +664,9 @@ mod tests {
                 // Outra guarda continua viva. Abandonar a escrita incerta
                 // não deve permitir que um novo lote reutilize a parcela.
                 reserve(&mut plan).unwrap();
+                let before = publication_budget::retained_units();
                 drop(custody);
+                assert!(publication_budget::retained_units() > before);
                 assert!(matches!(
                     reserve(&mut next),
                     Err(WorkspaceError::WriteUnconfirmed)

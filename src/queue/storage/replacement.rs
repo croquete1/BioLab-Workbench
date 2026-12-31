@@ -34,8 +34,8 @@ impl Candidate<'_> {
 impl Drop for Candidate<'_> {
     fn drop(&mut self) {
         let Some(bytes) = self.expected else { return };
-        if self.check_parent().is_ok() {
-            let _ = remove_original(&self.path, self.id, bytes);
+        if self.check_parent().is_ok() && remove_original(&self.path, self.id, bytes).is_ok() {
+            self.reservation.confirm_removed();
         }
     }
 }
@@ -101,9 +101,10 @@ fn stage<'a>(
     let folder = path.parent().ok_or(QueueError::DocumentChanged)?;
     let retained =
         ObjectReference::directory(folder, parent).map_err(|_| QueueError::DocumentChanged)?;
-    let reservation = crate::queue::publication_budget::reserve(bytes.len())
+    let mut reservation = crate::queue::publication_budget::reserve(bytes.len())
         .ok_or(QueueError::PublicationCapacity)?;
     let (temporary, id, file) = acquire(path, create, available)?;
+    reservation.track_private();
     let reference =
         ObjectReference::file(&temporary, id).map_err(|_| QueueError::DocumentChanged)?;
     let mut candidate = Candidate {
@@ -170,6 +171,7 @@ pub(super) fn replace_available(
     }
     drop(writer);
     fs::rename(&candidate.path, path)?;
+    candidate.reservation.confirm_removed();
     candidate.expected = None;
     Ok((id, original))
 }
