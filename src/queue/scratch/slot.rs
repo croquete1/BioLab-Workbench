@@ -53,7 +53,9 @@ impl Slot {
         file.rewind()?;
         file.write_all(&INITIAL)?;
         file.sync_all()?;
-        if check_extent(&file, SLOT_BYTES as u64)? != original {
+        if check_extent(&file, SLOT_BYTES as u64)? != original
+            || crate::workspace::directory_id(root)? != parent
+        {
             return Err(WorkspaceError::IdentityChanged);
         }
         file.rewind()?;
@@ -272,6 +274,23 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let mut store = ScratchQueue::create(&path, &root).unwrap();
         store.submit(&["running", "lost", "queued"]).unwrap();
+        // Simular uma divergência na reserva após o controlo inicial da fila.
+        let original = store.root_id;
+        let queued = fs::read(&path).unwrap();
+        store.root_id.1 ^= 1;
+        assert!(matches!(
+            store.start(&[(1, b"a")]),
+            Err(ScratchError::Storage(WorkspaceError::IdentityChanged))
+        ));
+        store.root_id = original;
+        assert!(matches!(
+            store.start(&[(1, b"a")]),
+            Err(ScratchError::Queue(QueueError::ReopenRequired))
+        ));
+        assert_eq!(store.reserved_bytes(), 0);
+        assert_eq!(fs::read(&path).unwrap(), queued);
+        drop(store);
+        let mut store = ScratchQueue::open(&path, &root).unwrap();
         let items = store.start(&[(1, b"a"), (2, b"b")]).unwrap();
         let before = fs::read(&path).unwrap();
         let shortened = &store.slots[&2].file;

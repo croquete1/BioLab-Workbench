@@ -433,7 +433,7 @@ A extensão limita cada objeto, a fila limita o número de reservas e o `tmpfs` 
 
 ## Escritas transitórias após perda do dono
 
-Antes de ampliar um objeto transitório, a fila verifica pelo descritor que está vazio e pertence ao volume da pasta original. Reconfirma a identidade da pasta e conserva a identidade do objeto. Ao conferir o lote, cada reserva ativa ou pendente tem de manter o objeto inicial e contribuir uma única vez para o orçamento. Uma troca de descritores entre objetos do mesmo tamanho também invalida a verificação. Estes controlos exigem uma pasta privada estável e não reservam espaço para metadados ou para outros processos.
+Antes de ampliar um objeto transitório, a fila verifica pelo descritor que está vazio e pertence ao volume da pasta original. Reconfirma a pasta depois da abertura e após sincronizar a extensão. Conserva a identidade do objeto. Se a reserva detetar uma identidade divergente ou uma entrada proibida, descarta o lote pendente e exige reabertura da fila, mesmo que a pasta original volte a estar disponível. Ao conferir o lote, cada reserva ativa ou pendente tem de manter o objeto inicial e contribuir uma única vez para o orçamento. Uma troca de descritores entre objetos do mesmo tamanho também invalida a verificação. Estes controlos exigem uma pasta privada estável e não reservam espaço para metadados ou para outros processos.
 
 Use [`ScratchQueue`](../src/queue/scratch.rs) para conferir blocos que podem ser descartados por inteiro. O ensaio `scratch-roundtrip` compara os bytes com uma referência fornecida na própria tentativa. Só o estado e a chave local persistem. Não há instruções de processo, nomes de saída ou conteúdo recuperável no documento. A referência nunca é inferida a partir da saída recebida.
 

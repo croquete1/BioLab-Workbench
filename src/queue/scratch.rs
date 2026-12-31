@@ -470,7 +470,17 @@ impl ScratchQueue {
                 self.queue.reopen_required = true;
                 return Err(error.into());
             }
-            reserved.insert(id, Slot::reserve(&self.root, self.root_id, data)?);
+            // Uma divergência durante a criação não pode desaparecer com
+            // o descarte do lote nem com a reposição da pasta original.
+            let slot = Slot::reserve(&self.root, self.root_id, data).inspect_err(|error| {
+                if matches!(
+                    error,
+                    WorkspaceError::IdentityChanged | WorkspaceError::ForbiddenEntry
+                ) {
+                    self.queue.reopen_required = true;
+                }
+            })?;
+            reserved.insert(id, slot);
         }
         self.check_capacity(&reserved)?;
         let last = entries.last().ok_or(ScratchError::Selection)?.0;
