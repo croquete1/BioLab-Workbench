@@ -30,7 +30,16 @@ impl Site {
             .iter()
             .map(|&id| (id, b"private".as_slice()))
             .collect::<Vec<_>>();
-        store.start(&batch).unwrap();
+        // A paginação ocupa as 32 parcelas. Só a preparação do estado
+        // interrompido partilha capacidade com os outros testes da CLI.
+        static PREPARE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        {
+            let _guard = PREPARE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            store.start(&batch).unwrap();
+            drop(store);
+        }
         Self {
             _owner: owner,
             path,
