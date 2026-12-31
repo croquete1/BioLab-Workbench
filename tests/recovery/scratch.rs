@@ -12,13 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
 use std::time::{Duration, Instant};
 
-// Os cenários independentes partilham o teto real do processo de teste.
-// Cada cenário conserva as suas filas e os seus produtores concorrentes.
-pub(super) fn capacity() -> std::sync::MutexGuard<'static, ()> {
-    static RUN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    RUN.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+#[path = "../fixtures/scratch_capacity.rs"]
+mod schedule;
+pub(super) use schedule::capacity;
 
 struct Site {
     _owner: TaskWorkspace,
@@ -160,7 +156,7 @@ fn excessive_or_divergent_chunk_permanently_invalidates_this_delivery_only() {
 
 #[test]
 fn the_aggregate_ceiling_precedes_start_and_capacity_returns_after_cancellation() {
-    let _capacity = crate::scratch::capacity();
+    let _capacity = crate::scratch::schedule::full();
     let site = Site::new();
     let mut store = site.create();
     let names = (0..=MAX_SLOTS)

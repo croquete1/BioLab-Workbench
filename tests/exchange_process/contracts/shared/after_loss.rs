@@ -25,7 +25,7 @@ fn continued<'a>(
 
 #[test]
 fn the_final_echo_survives_as_an_observation_but_never_as_a_capture_or_a_retry() {
-    let _capacity = crate::contracts::disposable::capacity();
+    let _capacity = crate::contracts::disposable::schedule::full();
     let store = prepare(true);
     let mut queue = create(&store);
     let ids = (1..=SHARED_QUEUE_SLOTS as u64).collect::<Vec<_>>();

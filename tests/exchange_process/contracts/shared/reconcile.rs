@@ -36,7 +36,7 @@ fn uncertain(
 
 #[test]
 fn the_terminated_supervisor_never_accepts_a_second_decision_even_during_cleanup() {
-    let _capacity = crate::contracts::disposable::capacity();
+    let _capacity = crate::contracts::disposable::schedule::full();
     let store = prepare(true);
     let mut queue = create(&store);
     let ids = (1..=SHARED_QUEUE_SLOTS as u64).collect::<Vec<_>>();

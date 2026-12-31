@@ -21,13 +21,9 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
 use std::time::Duration;
 
-// Os cenários independentes partilham o teto real do processo de teste.
-// Cada cenário conserva as suas filas e os seus produtores concorrentes.
-pub(super) fn capacity() -> std::sync::MutexGuard<'static, ()> {
-    static RUN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    RUN.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+#[path = "../../fixtures/scratch_capacity.rs"]
+mod schedule;
+pub(super) use schedule::capacity;
 
 struct Store {
     _owner: TaskWorkspace,
@@ -310,7 +306,7 @@ fn uncertainty_closes_the_positive_path_and_late_bytes_do_not_survive_retry() {
 
 #[test]
 fn max_batch_is_released_and_owner_loss_without_exit_evidence_allows_only_abandonment() {
-    let _capacity = crate::contracts::disposable::capacity();
+    let _capacity = crate::contracts::disposable::schedule::full();
     let store = Store::new();
     let mut queue = store.create();
     let keys = (1..=MAX_SLOTS + 1)
@@ -876,7 +872,7 @@ fn assert_allocated(store: &Store, queue: &EchoQueue, expected: usize) {
 
 #[test]
 fn live_capacity_tracks_the_last_reservation_across_release_refill_and_owner_loss() {
-    let _capacity = crate::contracts::disposable::capacity();
+    let _capacity = crate::contracts::disposable::schedule::full();
     let store = Store::new();
     let mut queue = store.create();
     let keys = (0..=MAX_SLOTS)

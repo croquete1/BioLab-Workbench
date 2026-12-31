@@ -295,7 +295,7 @@ fn loss_decisions_require_the_same_shared_directories_as_the_interrupted_batch()
 
 #[test]
 fn the_extra_slot_cannot_be_spent_by_the_queue_or_downgraded_by_reopening() {
-    let _capacity = crate::contracts::disposable::capacity();
+    let _capacity = crate::contracts::disposable::schedule::full();
     let store = prepare(false);
     let mut queue = create(&store);
     let before = store.pair();
