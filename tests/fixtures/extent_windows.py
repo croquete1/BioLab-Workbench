@@ -60,7 +60,7 @@ def _check(value) -> None:
         raise ctypes.WinError(ctypes.get_last_error())
 
 
-def _standard(kernel, handle: int) -> _Standard:
+def _standard(kernel, handle: int, *, retained: bool = False) -> _Standard:
     info = _Standard()
     tag = (w.DWORD * 2)()
     _check(kernel.GetFileInformationByHandleEx(
@@ -69,7 +69,8 @@ def _standard(kernel, handle: int) -> _Standard:
     _check(kernel.GetFileInformationByHandleEx(
         handle, FILE_ATTRIBUTE_TAG_INFO, tag, ctypes.sizeof(tag),
     ))
-    require(not info.directory and info.links == 1 and not tag[0] & SPARSE_REPARSE_COMPRESSED)
+    require(not info.directory and not tag[0] & SPARSE_REPARSE_COMPRESSED)
+    require(info.links == 1 or (retained and info.links == 0))
     return info
 
 

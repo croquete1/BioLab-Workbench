@@ -72,18 +72,20 @@ def _check_records(samples: tuple[tuple[int, int], ...], contents: tuple[bytes, 
 
 
 @contextmanager
-def _retain_file(path: Path, expected: Identity) -> Iterator[Callable[[], tuple[int, int]]]:
+def _retain_file(
+    path: Path, expected: Identity, *, retained: bool = False,
+) -> Iterator[Callable[[], tuple[int, int]]]:
     if sys.platform == "linux":
         handle = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
         try:
-            def measure() -> tuple[int, int]:
+            def measure(*, replaced: bool = False) -> tuple[int, int]:
                 info = os.fstat(handle)
-                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+                require(stat.S_ISREG(info.st_mode) and (info.st_nlink == 1 or (replaced and info.st_nlink == 0)))
                 require((info.st_dev, info.st_ino) == expected)
                 return info.st_size, info.st_blocks * 512
 
             measure()
-            yield measure
+            yield lambda: measure(replaced=retained)
         finally:
             os.close(handle)
     else:
@@ -106,7 +108,13 @@ def _retain_file(path: Path, expected: Identity) -> Iterator[Callable[[], tuple[
                 return files.publication_size(kernel, handle)
 
             measure_windows()
-            yield measure_windows
+
+            def measure_retained() -> tuple[int, int]:
+                # O mesmo identificador continua aberto após a remoção do nome.
+                info = files._standard(kernel, handle, retained=True)
+                return info.length, info.allocation
+
+            yield measure_retained if retained else measure_windows
         finally:
             files._check(kernel.CloseHandle(handle))
 
@@ -116,15 +124,20 @@ def retain(folder: Path, original: Snapshot) -> Iterator[None]:
     # Impedir a reutilização dos índices durante as duas substituições
     # atómicas do registo. O marcador de exclusão fica para o dono.
     with ExitStack() as stack:
-        for index in (0, 1):
-            stack.enter_context(_retain_file(folder / RECORDS[index], original.ids[index]))
+        meters = tuple(
+            stack.enter_context(_retain_file(folder / RECORDS[i], original.ids[i], retained=True))
+            for i in (0, 1)
+        )
         require(original == snapshot(folder))
         yield
         current = snapshot(folder)
         require(current.root == original.root)
         require(current.allocated[2] == original.allocated[2])
         # Os dois nomes substituídos continuam retidos. Contar o marcador uma vez.
-        require(sum(original.allocated[:2]) + sum(current.allocated) <= 5 * MAX_RECORD)
+        retained = tuple(meter() for meter in meters)
+        for i, (length, allocated) in enumerate(retained):
+            require(length == len(original.contents[i]) and allocated == original.allocated[i])
+        require(sum(size for _, size in retained) + sum(current.allocated) <= 5 * MAX_RECORD)
         require(not set(original.ids[:2]) & set(current.ids[:2]) and original.ids[2] == current.ids[2])
 
 

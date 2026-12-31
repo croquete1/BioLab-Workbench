@@ -406,6 +406,51 @@ class EchoStorageTests(unittest.TestCase):
                 self.assertTrue((folder / "shared" / "slots").is_dir())
                 self.assertTrue((folder / "shared" / "delivery").is_dir())
 
+    def test_retained_publications_are_measured_after_replacement(self):
+        from contextlib import nullcontext
+        from tests.fixtures import delivery_space as space
+
+        for changed in (None, 0, 1):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as parent:
+                folder = Path(parent).resolve()
+                for name, data in zip(space.RECORDS, (b"a", b"b", b"biolab-queue-lock\t2\n"), strict=True):
+                    (folder / name).write_bytes(data)
+                original = space.snapshot(folder)
+                expected = nullcontext() if changed is None else self.assertRaises(ObservationError)
+                with expected, space.retain(folder, original):
+                    for index, name in enumerate(space.RECORDS[:2]):
+                        if index == changed:
+                            (folder / name).write_bytes(b"x" * (space.MAX_RECORD + 1))
+                        replacement = folder / "new"
+                        replacement.write_bytes(b"ok")
+                        if sys.platform == "win32":
+                            (folder / name).rename(folder / f"retained-{index}")
+                        replacement.replace(folder / name)
+                self.assertEqual(space.snapshot(folder).contents[:2], (b"ok", b"ok"))
+
+    @unittest.skipUnless(sys.platform == "win32", "Alocação NTFS")
+    def test_retained_allocation_changes_without_logical_growth(self):
+        import msvcrt
+        from tests.fixtures import delivery_space as space, extent_windows as files
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder = Path(parent).resolve()
+            for name, data in zip(space.RECORDS, (b"", b"b", b"biolab-queue-lock\t2\n"), strict=True):
+                (folder / name).write_bytes(data)
+            original = space.snapshot(folder)
+            kernel = files._api()
+            measured = None
+            with self.assertRaises(ObservationError), space.retain(folder, original):
+                for name in space.RECORDS[:2]:
+                    (folder / name).rename(folder / ("old-" + name))
+                    (folder / name).write_bytes(b"ok")
+                with (folder / "old-state").open("r+b") as writer:
+                    handle = msvcrt.get_osfhandle(writer.fileno())
+                    files._preallocate(kernel, handle, space.MAX_RECORD)
+                    measured = files.publication_size(kernel, handle)
+            self.assertEqual(measured, (0, space.MAX_RECORD))
+            self.assertEqual((folder / "old-state").read_bytes(), b"")
+
     def test_queue_confirmation_revoked_on_ambiguous_pair(self):
         from tests.fixtures import delivery_space as space
 
