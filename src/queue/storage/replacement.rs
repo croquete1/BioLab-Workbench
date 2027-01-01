@@ -165,10 +165,11 @@ fn stage<'a>(
 pub(in crate::queue) fn replace_file(
     path: &Path,
     text: &str,
+    previous_len: Option<usize>,
     create: fn(&Path) -> io::Result<File>,
     prepare: impl FnOnce(FileId) -> Result<(), QueueError>,
 ) -> Result<(FileId, File), QueueError> {
-    replace_available(path, text, create, |_| true, prepare)
+    replace_available(path, text, previous_len, create, |_| true, prepare)
 }
 
 /// Só a escolha do objeto vazio pode avançar para o nome seguinte.
@@ -176,6 +177,7 @@ pub(in crate::queue) fn replace_file(
 pub(super) fn replace_available(
     path: &Path,
     text: &str,
+    previous_len: Option<usize>,
     create: fn(&Path) -> io::Result<File>,
     available: impl FnMut(FileId) -> bool,
     prepare: impl FnOnce(FileId) -> Result<(), QueueError>,
@@ -192,7 +194,7 @@ pub(super) fn replace_available(
     candidate.check_capacity()?;
     drop(writer);
     fs::rename(&candidate.path, path)?;
-    candidate.reservation.confirm_removed();
+    candidate.reservation.published(previous_len);
     candidate.expected = None;
     Ok((id, original))
 }

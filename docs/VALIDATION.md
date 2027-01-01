@@ -7,6 +7,10 @@
 5. Verificar se fontes sustentam afirmações, se a visualização deriva dos dados reais e se as conclusões excedem o âmbito do modelo. Revisão humana obrigatória antes de divulgação científica.
 6. Guardar metadados e evidências necessárias, eliminar temporários da própria operação e respeitar políticas de retenção e quotas.
 
+## Débito persistente da fila
+
+Executar `cargo test --locked --offline --test queue abrupt_owner_exit_recovers_without_removing_sidecar` numa instalação de teste própria. Conferir o saldo após perda do dono, reabertura e crescimento. Exigir cinco unidades após a saída parcial, sete após a segunda fila, dez após o crescimento de uma terceira e treze após criar e reabrir a fila transitória com registo. Executar `python -B -m scripts.check_quota_installations` para confirmar também a recusa de crescimento sem alterar a fila quando só há uma unidade livre.
+
 ## Separação entre software e ciência
 O regime individual temporário de AGENTS.md permite apenas revisão técnica de alterações elegíveis de software/documentação. Não altera este protocolo, a aprovação humana, a revisão independente científica, os limites de execução, os direitos de dados ou as condições de divulgação.
 

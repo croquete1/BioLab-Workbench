@@ -1643,6 +1643,7 @@ mod tests {
             let result = replace_file(
                 &path,
                 "staged",
+                None,
                 |p| fs::File::create_new(p),
                 |_| {
                     fs::rename(&temp, &saved)?;
@@ -1671,6 +1672,7 @@ mod tests {
             let result = replace_file(
                 &path,
                 "staged",
+                None,
                 |p| fs::File::create_new(p),
                 |_| {
                     fs::write(&temp, b"edited")?;
@@ -1728,6 +1730,7 @@ mod tests {
         assert!(replace_file(
             &destination,
             "fixture",
+            None,
             crate::workspace::create_exclusive,
             |_| Ok(())
         )

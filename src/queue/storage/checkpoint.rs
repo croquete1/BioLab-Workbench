@@ -240,8 +240,13 @@ impl Checkpoint {
 
     fn save(&mut self, queue: &Path, text: String) -> Result<(), QueueError> {
         let record = path(queue);
-        (self.file, self.original) =
-            replace_file(&record, &text, create_exclusive, |_| self.verify(queue))?;
+        (self.file, self.original) = replace_file(
+            &record,
+            &text,
+            Some(self.contents.len()),
+            create_exclusive,
+            |_| self.verify(queue),
+        )?;
         self.contents = text.into_bytes().into_boxed_slice();
         sync_parent(&record).map_err(QueueError::DurabilityUncertain)?;
         self.verify(queue)

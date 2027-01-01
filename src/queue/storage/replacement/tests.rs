@@ -101,6 +101,7 @@ fn recycled_objects_are_held_empty_until_a_distinct_publication_is_ready() {
     let (published, _handle) = replace_available(
         &path,
         "replacement",
+        None,
         create_exclusive,
         |id| {
             assert!(ids.insert(id));
@@ -136,6 +137,7 @@ fn occupied_names_and_recycled_ids_share_the_original_budget_without_replay() {
     let result = replace_available(
         &path,
         "unpublished",
+        None,
         create_exclusive,
         |id| {
             assert!(ids.insert(id));
@@ -150,6 +152,7 @@ fn occupied_names_and_recycled_ids_share_the_original_budget_without_replay() {
     let failed = replace_available(
         &path,
         "unpublished",
+        None,
         create_exclusive,
         |_| {
             calls += 1;
@@ -189,6 +192,7 @@ fn a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection()
     let result = replace_available(
         &path,
         "unpublished",
+        None,
         changed,
         |_| {
             calls += 1;
@@ -202,6 +206,7 @@ fn a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection()
     let result = replace_available(
         &path,
         "unpublished",
+        None,
         changed,
         |_| true,
         |_| panic!("unexpected content"),
@@ -230,7 +235,7 @@ fn rechecks_temporary_capacity_before_initial_and_replacement_publication() {
 
     fs::write(&path, b"original").unwrap();
     let grown = vec![1u8; 65537];
-    let result = super::replace_file(&path, "next", create_exclusive, |_| {
+    let result = super::replace_file(&path, "next", None, create_exclusive, |_| {
         fs::write(&residue, &grown)?;
         Ok(())
     });
@@ -239,7 +244,7 @@ fn rechecks_temporary_capacity_before_initial_and_replacement_publication() {
     assert_eq!(fs::read(&residue).unwrap(), grown);
     assert_eq!(fs::read_dir(owner.path()).unwrap().count(), baseline + 2);
 
-    super::replace_file(&path, "next", create_exclusive, |_| Ok(())).unwrap();
+    super::replace_file(&path, "next", None, create_exclusive, |_| Ok(())).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"next");
     assert_eq!(fs::read(residue).unwrap(), grown);
 }

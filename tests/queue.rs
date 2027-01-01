@@ -388,7 +388,12 @@ fn check_quota_after_exit() {
     let original = fs::read(&ledger).unwrap();
     let mut expected = original.clone();
     let offset = expected.len() - 640;
-    for (mode, count) in [("partial", 4), ("restart", 5)] {
+    for (mode, count) in [
+        ("partial", 5),
+        ("restart", 7),
+        ("growth", 10),
+        ("scratch-debit", 13),
+    ] {
         expected[offset..offset + count].fill(0xa5);
         let folder = dir.0.join(mode);
         fs::create_dir(&folder).unwrap();
@@ -523,6 +528,48 @@ fn abrupt_queue_child() {
             let area = biolab_core::workspace::TaskWorkspace::create(&root, "original").unwrap();
             std::fs::rename(area.path(), root.join("moved")).unwrap();
             area.finish().unwrap();
+            std::process::exit(37);
+        }
+        Ok("scratch-debit") => {
+            use biolab_core::queue::scratch::ScratchQueue;
+            let folder = std::env::current_dir().unwrap();
+            let ledger = folder.parent().unwrap().join("biolab-quota-v1.blq");
+            biolab_core::queue::use_quota_ledger(&ledger).unwrap();
+            let path = folder.join("queue.tsv");
+            let root = folder.join("slots");
+            fs::create_dir(&root).unwrap();
+            drop(ScratchQueue::create(&path, &root).unwrap());
+            drop(ScratchQueue::open(&path, &root).unwrap());
+            std::process::exit(37);
+        }
+        Ok("growth" | "growth-denied") => {
+            let folder = std::env::current_dir().unwrap();
+            let ledger = folder.parent().unwrap().join("biolab-quota-v1.blq");
+            let denied =
+                std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() == Ok("growth-denied");
+            if !denied {
+                biolab_core::queue::use_quota_ledger(&ledger).unwrap();
+            }
+            let path = folder.join("queue.tsv");
+            let mut queue = Queue::create_simple(&path).unwrap();
+            let keys: Vec<_> = (0..3000).map(|i| format!("request-{i}")).collect();
+            let batch: Vec<_> = keys.iter().map(|k| (k.as_str(), "worker")).collect();
+            if denied {
+                let before = fs::read(&path).unwrap();
+                assert!(matches!(
+                    queue.submit_batch(&batch),
+                    Err(QueueError::PublicationCapacity)
+                ));
+                assert_eq!(fs::read(&path).unwrap(), before);
+                assert!(queue.jobs().is_empty());
+                assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+                std::process::exit(37);
+            }
+            queue.submit_batch(&batch).unwrap();
+            drop(queue);
+            let mut reopened = Queue::open(&path).unwrap();
+            reopened.cancel(1).unwrap();
+            assert!((65537..=131072).contains(&fs::metadata(path).unwrap().len()));
             std::process::exit(37);
         }
         Ok("partial") => quota_child(true),

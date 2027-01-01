@@ -710,6 +710,7 @@ impl TrackedFile {
                 replacement::replace_available(
                     path,
                     &document,
+                    Some(self.expected.len()),
                     create_exclusive,
                     |candidate| Some(candidate) != excluded,
                     |candidate| {
@@ -735,6 +736,7 @@ impl TrackedFile {
             Layout::Areas => replacement::replace_available(
                 path,
                 &document,
+                Some(self.expected.len()),
                 create_exclusive,
                 |candidate| {
                     !self

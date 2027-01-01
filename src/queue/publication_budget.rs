@@ -76,6 +76,24 @@ impl Reservation<'_> {
         self.pending = false;
     }
 
+    // A reserva cobre o candidato inteiro até à substituição. Só a parte
+    // já debitada ao documento anterior pode voltar ao saldo disponível.
+    pub(super) fn published(&mut self, previous_len: Option<usize>) {
+        let Some(previous) = previous_len else { return };
+        let Some(covered) = previous.max(1).checked_next_multiple_of(UNIT) else {
+            return;
+        };
+        let refundable = covered.min(self.charge);
+        if refundable < self.charge {
+            RESIDUES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .extend(self.leases.drain(refundable / UNIT..));
+            self.charge = refundable;
+        }
+        self.confirm_removed();
+    }
+
     pub(crate) fn prepare(&self, file: &std::fs::File) -> std::io::Result<bool> {
         if !self.permits(file, 0)? {
             return Ok(false);
