@@ -388,8 +388,8 @@ fn check_quota_after_exit() {
     let original = fs::read(&ledger).unwrap();
     let mut expected = original.clone();
     let offset = expected.len() - 640;
-    expected[offset..offset + 3].fill(0xa5);
-    for mode in ["partial", "restart"] {
+    for (mode, count) in [("partial", 4), ("restart", 5)] {
+        expected[offset..offset + count].fill(0xa5);
         let folder = dir.0.join(mode);
         fs::create_dir(&folder).unwrap();
         let result = std::process::Command::new(std::env::current_exe().unwrap())
@@ -434,6 +434,26 @@ fn quota_child(partial: bool) -> ! {
 #[ignore = "executado em subprocesso pelo teste de saída abrupta"]
 fn abrupt_queue_child() {
     match std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() {
+        Ok("strict-last") if !cfg!(debug_assertions) => {
+            assert!(matches!(
+                Queue::create_simple(std::path::Path::new("queue.tsv")),
+                Err(QueueError::PublicationCapacity)
+            ));
+            assert!(!std::path::Path::new("queue.tsv").try_exists().unwrap());
+            assert_eq!(
+                fs::read("queue.tsv.lock").unwrap(),
+                b"biolab-queue-lock\t?\n"
+            );
+            std::process::exit(37);
+        }
+        Ok("strict-denied") if !cfg!(debug_assertions) => {
+            assert!(matches!(
+                Queue::create_simple(std::path::Path::new("queue.tsv")),
+                Err(QueueError::PublicationCapacity)
+            ));
+            assert!(fs::read_dir(".").unwrap().next().is_none());
+            std::process::exit(37);
+        }
         Ok("protected") if !cfg!(debug_assertions) => {
             use biolab_core::workspace::{TaskWorkspace, WorkspaceError};
             let root = std::env::current_dir().unwrap();
@@ -463,6 +483,9 @@ fn abrupt_queue_child() {
                 ))
             ));
             assert_eq!(queue.get(1).unwrap(), &job);
+            drop(queue);
+            let reopened = Queue::open(&root.join("queue.tsv")).unwrap();
+            assert_eq!(reopened.get(1).unwrap(), &job);
             std::process::exit(37);
         }
         Ok("moved") => {

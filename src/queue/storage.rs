@@ -398,16 +398,8 @@ pub(super) fn checked_bounded_path(path: &Path, limit: usize) -> Result<FileId, 
 
 impl LockGuard {
     fn fresh(queue: &Path) -> Result<Self, QueueError> {
-        let file = Self::marker_options()
-            .open(Self::path(queue))
-            .map_err(|error| {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    QueueError::LockNeedsReview
-                } else {
-                    error.into()
-                }
-            })?;
-        let guard = Self::validate(file, MarkerMode::NewStrict)?;
+        let guard =
+            Self::create_marker(&Self::path(queue), true)?.ok_or(QueueError::LockNeedsReview)?;
         guard.sync_existing(queue)?;
         Ok(guard)
     }
@@ -435,7 +427,21 @@ impl LockGuard {
     pub(super) fn existing(queue: &Path, write: bool) -> Result<Self, QueueError> {
         let path = Self::path(queue);
         let expected = checked_path(&path).map_err(|_| QueueError::LockNeedsReview)?;
-        let file = fs::OpenOptions::new().read(true).write(write).open(&path)?;
+        let mut options = fs::OpenOptions::new();
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(0o400000 | 0o4000); // O_NOFOLLOW | O_NONBLOCK
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+        }
+        let file = options.read(true).write(write).open(&path)?;
+        if identity(&file).ok() != Some(expected) {
+            return Err(QueueError::LockNeedsReview);
+        }
         let guard = Self::validate(file, MarkerMode::Existing)?;
         if guard.checked_id(queue)? != expected {
             return Err(QueueError::LockNeedsReview);

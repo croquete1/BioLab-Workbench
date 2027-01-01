@@ -451,7 +451,9 @@ O inventário por si só não cobre pastas que a operação desconhece após rei
 
 ### Reservas persistentes entre pastas
 
-Reservar uma unidade de 64 KiB antes de criar cada área de trabalho. Pré-alocar o marcador exclusivo, conferir o comprimento e a ocupação após a escrita. A restituição exige remoção observada e ausência confirmada. Uma pasta deslocada, mesmo que a limpeza administrativa seja idempotente, mantém a dívida. Uma saída de 65 537 bytes interrompida com a área aberta deixa três parcelas, uma do marcador e duas da saída.
+Cada novo ficheiro lateral `.lock` da fila reserva uma unidade de 64 KiB antes da criação exclusiva, incluindo na abertura legada. O criador pré-aloca a unidade e verifica a escrita. Uma colisão sem criação devolve a reserva. Reabrir o mesmo marcador valida a identidade do ficheiro antes do bloqueio e sob bloqueio, sem novo débito. O fecho liberta o bloqueio da fila, mas o ficheiro permanece debitado, mesmo que a inicialização tenha sido interrompida. Com uma só unidade livre, a criação estrita pode deixar apenas o marcador incompleto e recusar o documento. Não repetir nem apagar o marcador. Reconciliar também os marcadores anteriores à atualização antes de ativar o novo binário.
+
+Reservar uma unidade de 64 KiB antes de criar cada área de trabalho. Pré-alocar o marcador exclusivo, conferir o comprimento e a ocupação após a escrita. A restituição exige remoção observada e ausência confirmada. Uma pasta deslocada, mesmo que a limpeza administrativa seja idempotente, mantém a dívida. Uma saída de 65 537 bytes interrompida com a área aberta deixa três parcelas da área, uma do marcador e duas da saída. Uma fila nova acrescenta a unidade do seu próprio ficheiro lateral.
 
 Sem `debug_assertions`, `start_guarded` recusa a entrega de caminhos antes de mudar a fila e `TaskWorkspace::output_path` recusa a criação de intermediários. Migrar os produtores para `start_custodied` e `begin_output`. O supervisor continua a precisar de acesso ao sistema de ficheiros. Nunca entregar o seu contexto ou caminhos a um processo externo. A restrição da API não confina outros escritores do volume.
 

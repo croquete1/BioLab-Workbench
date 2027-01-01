@@ -55,22 +55,24 @@ def verify(root):
             require(not any(cwd.iterdir()), "Escrita após recusa")
         require(not (folder / ".biolab-state-v1").exists(), "Saldo portátil")
 
+    attempt(second, "missing-strict", "strict-denied", True)
     attempt(second, "missing", "1", False)
     require(not ledger.exists(), "Criação sem provisão")
     provision(ledger)
     empty = ledger.read_bytes()
     require(empty.endswith(b"Z" * 640), "Formato inesperado")
+
+    def balance(used: int) -> bytes:
+        return empty[:-640] + bytes([165]) * used + b"Z" * (640 - used)
+
     attempt(first, "protected", "protected", True)
-    require(ledger.read_bytes() == empty, "Marcador removido ainda debitado")
+    require(ledger.read_bytes() == balance(1), "Um único débito após reabertura")
     attempt(first, "partial", "partial", True)
-    debt = ledger.read_bytes()
-    require(debt == empty[:-640] + bytes([165]) * 3 + b"Z" * 637,
-            "Dívida da saída parcial")
+    require(ledger.read_bytes() == balance(5), "Dívida da saída parcial e dos dois locks")
     attempt(second, "restart", "1", True)
-    require(ledger.read_bytes() == debt, "Restituição de dívida alheia")
+    require(ledger.read_bytes() == balance(6), "Dívida anterior e novo lock")
     attempt(second, "rename", "moved", True)
-    require(ledger.read_bytes() == empty[:-640] + bytes([165]) * 4 + b"Z" * 636,
-            "A ausência do nome não prova remoção")
+    require(ledger.read_bytes() == balance(7), "A ausência do nome não prova remoção")
     require((second / "rename" / "moved").is_dir(), "Área deslocada removida")
     full = empty[:-640] + bytes([165]) * 640
     # Um marcador e duas extensões. Com apenas duas livres a segunda
@@ -90,7 +92,10 @@ def verify(root):
             require(result.returncode == 101 and b"QuotaExceeded" in result.stdout,
                     "Segunda extensão sem capacidade")
         require(ledger.read_bytes() == before, "Restituição das extensões")
-    ledger.write_bytes(full)
+    ledger.write_bytes(balance(639))
+    attempt(first, "last", "strict-last", True)
+    require(ledger.read_bytes() == full, "Inicialização interrompida sem débito")
+    attempt(second, "full-strict", "strict-denied", True)
     attempt(second, "full", "1", False)
     require(ledger.read_bytes() == full, "Saldo alterado na recusa")
     print("PASS quota entre duas instalações, reinício e recusas")

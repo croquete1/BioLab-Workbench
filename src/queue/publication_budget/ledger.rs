@@ -219,10 +219,6 @@ pub(in crate::queue) fn scratch(count: usize, add: bool) -> bool {
     count > 0 && count <= super::super::scratch::MAX_SLOTS && change(count * UNIT, add)
 }
 
-pub(crate) fn available() -> bool {
-    installation::change(0, true)
-}
-
 fn additional(bytes: usize, add: bool) -> bool {
     match SESSION.get_or_init(|| None) {
         None => true,

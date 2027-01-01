@@ -381,8 +381,10 @@ const INITIAL_MARKER: &[u8; LOCK_MARKER.len()] = b"biolab-queue-lock\t?\n";
 
 enum MarkerMode {
     Existing,
-    NewLegacy,
-    NewStrict,
+    New {
+        strict: bool,
+        charge: publication_budget::Reservation<'static>,
+    },
 }
 
 /// O SO liberta o lock ao fechar o último handle, inclusive após morte abrupta.
@@ -436,50 +438,39 @@ impl LockGuard {
         options
     }
 
+    fn create_marker(path: &Path, strict: bool) -> Result<Option<Self>, QueueError> {
+        let mut charge = publication_budget::reserve(LOCK_MARKER.len())
+            .ok_or(QueueError::PublicationCapacity)?;
+        let file = match Self::marker_options().open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        // O marcador sobrevive ao guard, mesmo em inicialização parcial.
+        charge.track_private();
+        Self::validate(file, MarkerMode::New { strict, charge }).map(Some)
+    }
+
     fn acquire_with_sync(
         queue: &Path,
         sync: fn(&fs::File, &Path) -> io::Result<()>,
     ) -> Result<Self, QueueError> {
         let path = Self::path(queue);
-        let creation = match fs::symlink_metadata(&path) {
-            Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+        let guard = match fs::symlink_metadata(&path) {
+            Ok(_) => Self::existing(queue, true)?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                if !publication_budget::ledger::available() {
-                    return Err(QueueError::PublicationCapacity);
+                match Self::create_marker(&path, false)? {
+                    Some(guard) => guard,
+                    None => Self::existing(queue, true)?,
                 }
-                Self::marker_options().open(&path)
             }
             Err(error) => return Err(error.into()),
         };
-        let (file, created) = match creation {
-            Ok(file) => (file, true),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                // Não disputar o lock de um ficheiro ainda vazio/parcial:
-                // o criador pode não ter adquirido o handle exclusivo.
-                // Recusar tipos não regulares observados antes de abrir.
-                // Não protege contra substituição concorrente do caminho.
-                let metadata = fs::symlink_metadata(&path)?;
-                if !crate::workspace::is_real_file(&path, &metadata)
-                    || metadata.len() != LOCK_MARKER.len() as u64
-                {
-                    return Err(QueueError::LockNeedsReview);
-                }
-                (
-                    fs::OpenOptions::new().read(true).write(true).open(&path)?,
-                    false,
-                )
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let mode = if created {
-            MarkerMode::NewLegacy
-        } else {
-            MarkerMode::Existing
-        };
-        let guard = Self::validate(file, mode)?;
+        guard.checked_id(queue)?;
         // Confirmar o marcador antes de permitir mutações na fila, também
         // quando uma inicialização anterior terminou antes do sync.
         sync(&guard.file, &path)?;
+        guard.checked_id(queue)?;
         Ok(guard)
     }
 
@@ -502,12 +493,18 @@ impl LockGuard {
         // explicitamente o lock, antes de fechar o handle.
         let guard = Self {
             file: Arc::new(file),
-            initializing: matches!(mode, MarkerMode::NewStrict),
+            initializing: matches!(mode, MarkerMode::New { strict: true, .. }),
         };
-        if created {
+        if let MarkerMode::New { charge, .. } = mode {
+            if !charge.prepare(&guard.file)? {
+                return Err(QueueError::PublicationCapacity);
+            }
             // Se falhar, preservar o marcador parcial para diagnóstico. Não
             // apagar, pois a existência do sidecar bloqueia escritores antigos.
             guard.file.as_ref().write_all(guard.marker())?;
+            if !charge.permits(&guard.file, LOCK_MARKER.len())? {
+                return Err(QueueError::PublicationCapacity);
+            }
         } else {
             // Ler sob lock e limitar o tamanho mesmo se a observação anterior
             // estiver desatualizada; um marcador desconhecido nunca é convertido.
