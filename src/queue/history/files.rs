@@ -44,6 +44,10 @@ pub(in crate::queue) struct Input {
 }
 
 impl Input {
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub(in crate::queue) fn contents(&self) -> &[u8] {
         &self.bytes
     }
@@ -158,6 +162,29 @@ impl Destination {
         fs::create_dir(&root).unwrap();
         let path = folder.join("archive.tsv");
         let target = Self::new(&path, directory_id(&root).unwrap(), ".tsv").unwrap();
+        let left = folder.join("source-one");
+        let right = folder.join("source-two");
+        fs::create_dir(&left).unwrap();
+        fs::create_dir(&right).unwrap();
+        let a = left.join("queue.tmp-1-0");
+        let b = right.join(".biolab-history-1-a-0.tmp");
+        fs::write(&a, b"partial").unwrap();
+        fs::write(&b, b"kept").unwrap();
+        {
+            let staged = target.stage_from(4, [Some(&a), Some(&b)]).unwrap();
+            assert_eq!(staged.folders.len(), 2);
+            assert!(staged.folders.iter().all(|f| f._charge.is_some()));
+        }
+        {
+            let same = left.join("other");
+            let staged = target.stage_from(4, [Some(&a), Some(&same)]).unwrap();
+            assert_eq!(staged.folders.len(), 1);
+        }
+        assert!(target
+            .stage_from(4, [Some(&root.join("forbidden")), None])
+            .is_err());
+        assert_eq!(fs::read(a).unwrap(), b"partial");
+        assert_eq!(fs::read(b).unwrap(), b"kept");
         let empty = target.stage(4).unwrap();
         let temp = empty.temp.clone();
         drop(empty);
@@ -218,6 +245,14 @@ impl Destination {
     }
 
     pub(super) fn stage(&self, bound: usize) -> Result<StagedFile<'_>, HistoryError> {
+        self.stage_from(bound, [None, None])
+    }
+
+    pub(super) fn stage_from(
+        &self,
+        bound: usize,
+        sources: [Option<&Path>; 2],
+    ) -> Result<StagedFile<'_>, HistoryError> {
         if bound > MAX_HISTORY_BYTES {
             return Err(HistoryError::TooLarge);
         }
@@ -226,6 +261,26 @@ impl Destination {
         self.check()?;
         let previous = crate::queue::publication_budget::account_previous(&self.path)
             .map_err(|_| HistoryError::PublicationCapacity)?;
+        let mut folders: Vec<SourceFolder> = Vec::new();
+        for path in sources.into_iter().flatten() {
+            let path = absolute(path)?;
+            let id = storage_parent(&path, self.root).map_err(|_| InputChanged)?;
+            if id == self.parent || folders.iter().any(|folder| folder.id == id) {
+                continue;
+            }
+            let reference = ObjectReference::directory(path.parent().ok_or(InputChanged)?, id)
+                .map_err(|_| InputChanged)?;
+            let charge = crate::queue::publication_budget::account_previous(&path)
+                .map_err(|_| HistoryError::PublicationCapacity)?;
+            folders.push(SourceFolder {
+                path,
+                id,
+                _reference: reference,
+                _charge: charge,
+            });
+        }
+        check_sources(&folders, self.root)?;
+        self.check()?;
         let temp = self
             .path
             .with_file_name(format!(".biolab-history-{}.tmp", unique_suffix()));
@@ -239,6 +294,7 @@ impl Destination {
             id,
             reservation,
             _previous: previous,
+            folders,
         };
         staged.check()?;
         if !staged
@@ -252,10 +308,28 @@ impl Destination {
     }
 }
 
+// Apenas caminhos locais do operador. Nunca extrair pastas do histórico.
+struct SourceFolder {
+    path: PathBuf,
+    id: FileId,
+    _reference: ObjectReference,
+    _charge: Option<crate::queue::publication_budget::Reservation<'static>>,
+}
+
+fn check_sources(folders: &[SourceFolder], root: FileId) -> Result<(), HistoryError> {
+    for folder in folders {
+        if storage_parent(&folder.path, root).ok() != Some(folder.id) {
+            return Err(InputChanged);
+        }
+    }
+    Ok(())
+}
+
 /// Apenas um nome privado adquirido por create_new pode ser limpo. O diretório
 /// tem de estar protegido contra escritores e mudanças de montagem concorrentes.
 pub(super) struct StagedFile<'a> {
     target: &'a Destination,
+    folders: Vec<SourceFolder>,
     temp: PathBuf,
     file: Option<File>,
     id: FileId,
@@ -265,6 +339,7 @@ pub(super) struct StagedFile<'a> {
 
 impl StagedFile<'_> {
     pub(super) fn check(&self) -> Result<(), HistoryError> {
+        check_sources(&self.folders, self.target.root)?;
         self.target.check()?;
         if checked_bounded_path(&self.temp, MAX_HISTORY_BYTES).ok() != Some(self.id) {
             return Err(DestinationChanged);
@@ -382,9 +457,18 @@ impl Drop for StagedFile<'_> {
 
 /// Guardar o histórico completo apenas após validar todas as fotografias.
 pub fn save_capture(path: &Path, bytes: &[u8]) -> Result<(), HistoryError> {
+    save_capture_from(path, bytes, [None, None])
+}
+
+/// Somar os resíduos das pastas locais da fila e da captura anterior.
+pub fn save_capture_from(
+    path: &Path,
+    bytes: &[u8],
+    sources: [Option<&Path>; 2],
+) -> Result<(), HistoryError> {
     let history = RecoveryHistory::parse(bytes)?;
     Destination::new(path, history.snapshot.tracking.root, ".tsv")?
-        .stage(bytes.len())?
+        .stage_from(bytes.len(), sources)?
         .publish(bytes)
 }
 
@@ -394,12 +478,22 @@ pub fn save_report(
     path: &Path,
     report: &str,
 ) -> Result<(), HistoryError> {
+    save_report_from(history, path, report, [None, None])
+}
+
+/// Somar os resíduos das pastas locais da fila e do histórico de entrada.
+pub fn save_report_from(
+    history: &RecoveryHistory,
+    path: &Path,
+    report: &str,
+    sources: [Option<&Path>; 2],
+) -> Result<(), HistoryError> {
     let suffix = if report.starts_with("<!doctype html>") {
         ".html"
     } else {
         ".json"
     };
     Destination::new(path, history.snapshot.tracking.root, suffix)?
-        .stage(report.len())?
+        .stage_from(report.len(), sources)?
         .publish(report.as_bytes())
 }

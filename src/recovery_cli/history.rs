@@ -8,7 +8,7 @@ use super::{
     USAGE,
 };
 use biolab_core::queue::history::{
-    read_history_file, save_capture, save_report, Capture, HistoryError, RecoveryHistory,
+    read_history_file, save_capture_from, save_report_from, Capture, HistoryError, RecoveryHistory,
     MAX_HISTORY_BYTES,
 };
 use biolab_core::queue::{State, MAX_JOBS};
@@ -143,7 +143,12 @@ impl Request {
                 };
                 let mut raw = capture.from_path(&path, &root).map_err(diagnostic)?;
                 if let Some(destination) = &files.output {
-                    save_capture(destination, raw.as_bytes()).map_err(diagnostic)?;
+                    save_capture_from(
+                        destination,
+                        raw.as_bytes(),
+                        [Some(&path), files.input.as_deref()],
+                    )
+                    .map_err(diagnostic)?;
                     return Ok(CliReply::Saved("Histórico guardado e conferido."));
                 }
                 // O transporte acrescenta exatamente um LF no fim da resposta.
@@ -157,8 +162,8 @@ impl Request {
             Some(path) => RecoveryHistory::from_file(path).map_err(diagnostic)?,
             None => RecoveryHistory::parse(&read()?).map_err(diagnostic)?,
         };
-        let history = match paths {
-            Some((path, root)) => history.inspect_current(&path, &root).map_err(diagnostic)?,
+        let history = match &paths {
+            Some((path, root)) => history.inspect_current(path, root).map_err(diagnostic)?,
             None => history,
         };
         let mut response = match report {
@@ -170,7 +175,16 @@ impl Request {
         }?;
         if let Some(destination) = &files.output {
             response.push('\n');
-            save_report(&history, destination, &response).map_err(diagnostic)?;
+            save_report_from(
+                &history,
+                destination,
+                &response,
+                [
+                    paths.as_ref().map(|(p, _)| p.as_path()),
+                    files.input.as_deref(),
+                ],
+            )
+            .map_err(diagnostic)?;
             return Ok(CliReply::Saved("Relatório guardado e conferido."));
         }
         Ok(CliReply::Content(response))
