@@ -1,16 +1,18 @@
 """Publicação explícita em ficheiro novo, sem truncar entradas ou resultados prévios."""
+from contextlib import ExitStack, contextmanager
 import os
+import re
 from pathlib import Path
 import stat
 import tempfile
 import sys
 
 if __package__:
-    from .output_quota import reserve
+    from .output_quota import MAX_BYTES, Reservation, reserve
     from .output_ledger import binding
     from .cli_exit import report_error, write_complete, write_output
 else:
-    from output_quota import reserve
+    from output_quota import MAX_BYTES, Reservation, reserve
     from output_ledger import binding
     from cli_exit import report_error, write_complete, write_output
 
@@ -105,22 +107,26 @@ def _directory(path, expected=None):
     return info
 
 
-def _publish_reserved(payload, destination, parent, reservation, domain, count):
+def _publish_reserved(payload, destination, parent, reservation, domain, count,
+                      *, before_link=None, writer=None):
     _directory(destination.parent, parent)
     temporary = None
     linked = False
     try:
-        # Nome imprevisível criado exclusivamente na mesma pasta; nenhuma
-        # escrita no destino final antes de validar e sincronizar os bytes.
-        with tempfile.NamedTemporaryFile(mode='wb', prefix='.biolab-output-',
-                                         suffix='.tmp', dir=destination.parent,
-                                         delete=False) as stream:
+        # O pacote de fontes conserva os nomes de preparação no diretório novo.
+        if writer is not None:
+            staging = destination.with_name(destination.name + '.parcial').open('xb', buffering=0)
+        else:
+            staging = tempfile.NamedTemporaryFile(mode='wb', prefix='.biolab-output-',
+                                                  suffix='.tmp', dir=destination.parent,
+                                                  delete=False)
+        with staging as stream:
             original = os.fstat(stream.fileno())
             temporary = Path(stream.name)
             _directory(destination.parent, parent)
             _check_file(temporary, original, 1, 0)
             reservation.prepare(stream.fileno())
-            write_complete(stream, payload)
+            (writer or write_complete)(stream, payload)
             reservation.verify(stream.fileno())
             os.fsync(stream.fileno())
             reservation.verify(stream.fileno())
@@ -138,6 +144,10 @@ def _publish_reserved(payload, destination, parent, reservation, domain, count):
                 raise OSError("Perfil de publicação alterado.")
             _directory(destination.parent, parent)
             _check_file(temporary, original, 1, len(payload))
+        if before_link:
+            before_link(temporary)
+            _directory(destination.parent, parent)
+            _check_file(temporary, original, 1, len(payload))
         os.link(temporary, destination)
         _directory(destination.parent, parent)
         _check_file(destination, original, 2, len(payload))
@@ -153,6 +163,100 @@ def _publish_reserved(payload, destination, parent, reservation, domain, count):
             temporary.unlink()
     _directory(destination.parent, parent)
     _owned_content(destination, original, 1, payload, reservation=reservation)
+    return original
+
+
+@contextmanager
+def output_batch(folder, limits, *, rollback, writer=None):
+    """Reservar a pasta e todos os membros antes do primeiro efeito."""
+    limits = dict(limits)
+    folder = Path(folder).absolute()
+    if (not folder.name or ".." in folder.parts or _reserved(folder)
+            or not 1 <= len(limits) <= 4 or any(type(n) is not str for n in limits)
+            or len({n.lower() for n in limits}) != len(limits)
+            or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}", n)
+                   or _reserved(Path(n)) or n.endswith(".") for n in limits)):
+        raise ValueError("Lote inválido.")
+    if any(type(size) is not int or not 0 <= size <= MAX_BYTES for size in limits.values()):
+        raise OSError("Dimensão fora da quota de publicação.")
+    domain = binding(folder)
+    for ancestor in reversed(folder.parent.parents):
+        _directory(ancestor)
+    parent = _directory(folder.parent)
+    try:
+        folder.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise FileExistsError("Pasta existente.")
+    with ExitStack() as stack:
+        directory = stack.enter_context(reserve(0, folder.parent))
+        charge = directory.charge
+        for limit in limits.values():
+            charge += stack.enter_context(reserve(limit)).charge
+        count = domain.debit(charge) if domain else 0
+        _directory(folder.parent, parent)
+        folder.mkdir(mode=0o700)
+        identity = _directory(folder)
+        created = {}
+        active = True
+
+        def check(temporary=None):
+            _directory(folder.parent, parent)
+            _directory(folder, identity)
+            if domain:
+                domain.confirm(count)
+                if binding(folder) != domain:
+                    raise OSError("Perfil alterado.")
+            if directory.measure(folder.parent) > directory.previous:
+                raise OSError("Ocupação alterada.")
+            expected = {path.name for path in created}
+            if temporary is not None:
+                expected.add(temporary.name)
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if entry.name not in expected:
+                        raise OSError("Entrada inesperada no lote.")
+                    expected.remove(entry.name)
+            if expected:
+                raise OSError("Lote incompleto.")
+            _directory(folder, identity)
+            for path, (original, data) in created.items():
+                _owned_content(path, original, 1, data, reservation=Reservation(len(data)))
+
+        def publish_member(name, data):
+            path = folder / name
+            if (not active or name not in limits or path in created or type(data) is not bytes
+                    or len(data) > limits[name]):
+                raise ValueError("Membro fora do plano.")
+            check()
+            original = _publish_reserved(data, path, identity, Reservation(len(data)),
+                                         None, 0, before_link=check, writer=writer)
+            created[path] = (original, data)
+            return original
+
+        try:
+            yield publish_member
+            check()
+        except BaseException:
+            if rollback:
+                for path, (original, data) in reversed(created.items()):
+                    try:
+                        _directory(folder.parent, parent)
+                        _directory(folder, identity)
+                        _owned_content(path, original, 1, data)
+                        path.unlink()
+                    except OSError:
+                        pass
+                try:
+                    _directory(folder.parent, parent)
+                    _directory(folder, identity)
+                    folder.rmdir()
+                except OSError:
+                    pass
+            raise
+        finally:
+            active = False
 
 
 def publish(payload, destination=None):

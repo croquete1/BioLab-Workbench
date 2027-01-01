@@ -364,6 +364,27 @@ class EchoProbeTests(unittest.TestCase):
                         for case, row in zip(delivery.Case, rows, strict=True):
                             self.assertIn(f"{case.value} {quota}=2097152 ", row)
 
+    def test_capture_pipes_bound_both_channels_without_a_disk_handle(self):
+        from scripts import capture_delivery_evidence as capture
+
+        for out, err, accepted in ((2048, 4096, True), (2049, 0, False), (1, 4097, False)):
+            code = ("import os,stat,sys\n"
+                    "assert all(stat.S_ISFIFO(os.fstat(i).st_mode) for i in (1,2))\n"
+                    f"sys.stdout.buffer.write(b'x'*{out})\n"
+                    f"sys.stderr.buffer.write(b'y'*{err})\n")
+            command = [sys.executable, "-I", "-S", "-B", "-c", code]
+            saved = {}
+            with self.subTest(out=out, err=err):
+                if accepted:
+                    self.assertEqual(capture._collect(command, saved.__setitem__), 0)
+                    self.assertEqual(saved, {"stdout": b"x" * out, "stderr": b"y" * err,
+                                             "exit": b"0\n"})
+                else:
+                    with self.assertRaises(ValueError):
+                        capture._collect(command, saved.__setitem__)
+                    self.assertNotIn("exit", saved)
+                    self.assertNotIn("stdout" if out > 2048 else "stderr", saved)
+
     def test_capture_standard_pair_preserves_streams_and_refuses_reuse(self):
         from scripts import capture_delivery_evidence as capture, check_delivery_evidence as evidence
 
@@ -386,7 +407,7 @@ class EchoProbeTests(unittest.TestCase):
 
                 folder = root / platform
                 with (patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}, clear=True),
-                      patch.object(capture.sys, "platform", platform),
+                      patch.object(capture, "PLATFORM", platform),
                       patch.object(capture, "_checkout") as check,
                       patch.object(capture.subprocess, "run", side_effect=run) as launch):
                     self.assertEqual(capture.capture(sha, folder), 0)
@@ -472,7 +493,7 @@ class EchoProbeTests(unittest.TestCase):
                             replace()
                         return snapshot(path)
                     with (patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}, clear=True),
-                          patch.object(capture.sys, "platform", platform),
+                          patch.object(capture, "PLATFORM", platform),
                           patch.object(capture, "_checkout"),
                           patch.object(capture.subprocess, "run", side_effect=run),
                           patch.object(capture, "_verify", side_effect=verify_then_replace),

@@ -22,8 +22,10 @@ from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
+    from .workspace_output import output_batch
 else:
     from cli_exit import exit_cli, report_error, write_output
+    from workspace_output import output_batch
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXED_DATE = (1980, 1, 1, 0, 0, 0)
@@ -447,7 +449,6 @@ def build_release(revision='HEAD', root=ROOT):
     return artifacts
 
 
-PARTIAL_SUFFIX = '.parcial'
 # SHA256SUMS é publicado por último: a sua presença marca o conjunto completo.
 PUBLISH_ORDER = lambda name: (name == 'SHA256SUMS', name)
 
@@ -463,42 +464,19 @@ def write_complete(stream, data):
 
 
 def write_release(artifacts, output):
-    """Cria um diretório novo e publica os três ficheiros, SHA256SUMS por último.
-
-    O diretório é adquirido com mkdir (falha se já existir, nunca é reutilizado
-    nem substituído). Cada membro é escrito como `<nome>.parcial`, sincronizado
-    e renomeado. Em caso de falha remove só o que esta execução criou, incluindo
-    o diretório, para que uma nova tentativa no mesmo destino funcione. Não é
-    atómico para quem observe o diretório durante a escrita: sem SHA256SUMS, o
-    conjunto está incompleto.
-    """
-    output.mkdir()
-    created = []
-    try:
-        for artifact in sorted(artifacts, key=PUBLISH_ORDER):
-            partial = output / f'{artifact}{PARTIAL_SUFFIX}'
-            # Sem buffer: cada write devolve os bytes efetivamente aceites, e uma
-            # escrita curta continua até ao fim em vez de publicar um membro truncado.
-            with partial.open('xb', buffering=0) as stream:
-                created.append(partial)
-                write_complete(stream, artifacts[artifact])
-                os.fsync(stream.fileno())
-            final = output / artifact
-            # O diretório é desta execução e o nome final ainda não existe.
-            partial.rename(final)
-            created[-1] = final
-    except BaseException:
-        for path in reversed(created):
-            try:
-                path.unlink()
-            except OSError:
-                pass
-        try:
-            output.rmdir()
-        except OSError:
-            # Restos alheios ou falha de remoção: não se apaga mais nada.
-            pass
-        raise
+    """Publicar o conjunto exclusivo com SHA256SUMS por último."""
+    if type(artifacts) is not dict or len(artifacts) != 3 or "SHA256SUMS" not in artifacts:
+        raise ValueError("Conjunto de fonte inválido.")
+    archive, = [name for name in artifacts if type(name) is str and name.endswith("-fonte.zip")]
+    sbom = archive.removesuffix("-fonte.zip") + ".cdx.json"
+    maxima = {archive: MAX_ARCHIVE, sbom: MAX_SBOM, "SHA256SUMS": MAX_SUMS}
+    if artifacts.keys() != maxima.keys() or any(
+            type(data) is not bytes or len(data) > maxima[name] for name, data in artifacts.items()):
+        raise ValueError("Membros de fonte inválidos.")
+    limits = {name: len(data) for name, data in artifacts.items()}
+    with output_batch(output, limits, rollback=True, writer=write_complete) as publish:
+        for name in sorted(artifacts, key=PUBLISH_ORDER):
+            publish(name, artifacts[name])
 
 
 def main():

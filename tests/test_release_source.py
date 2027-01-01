@@ -529,17 +529,31 @@ class WriteReleaseTests(unittest.TestCase):
             return original(descriptor)
         return fsync
 
+    def test_racing_destination_is_never_replaced_or_removed(self):
+        from unittest.mock import patch
+        link = os.link
+
+        def race(source, target):
+            Path(target).write_bytes(b"external")
+            return link(source, target)
+
+        with patch.object(os, "link", race), self.assertRaises(FileExistsError):
+            release_source.write_release(self.ARTIFACTS, self.output)
+        remaining, = self.output.iterdir()
+        self.assertEqual(remaining.read_bytes(), b"external")
+        self.assertFalse((self.output / "SHA256SUMS").exists())
+
     def test_sha256sums_is_published_last(self):
         order = []
-        original = Path.rename
-        def rename(path, target):
+        original = os.link
+        def link(path, target):
             order.append(Path(target).name)
             return original(path, target)
-        Path.rename = rename
+        os.link = link
         try:
             release_source.write_release(self.ARTIFACTS, self.output)
         finally:
-            Path.rename = original
+            os.link = original
         self.assertEqual(order[-1], 'SHA256SUMS')
         self.assertEqual({path.name: path.read_bytes() for path in self.output.iterdir()},
                          self.ARTIFACTS)

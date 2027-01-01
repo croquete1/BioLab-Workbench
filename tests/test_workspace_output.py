@@ -38,6 +38,51 @@ class InstalledOutputTests(unittest.TestCase):
         scope.start()
         self.addCleanup(scope.stop)
 
+    def test_oversized_member_is_refused_before_any_debit(self):
+        plan = {"first": 0, "last": 32 * 1024 * 1024 + 1}
+        with self.assertRaises(OSError), workspace_output.output_batch(
+                self.target, plan, rollback=True):
+            self.fail("Membro excessivo aceite")
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.ledger.read_bytes(), self.initial)
+
+    def test_batch_debits_folder_and_whole_set_before_creation(self):
+        plan = {"first": 65537, "last": 0}
+        self.ledger.write_bytes(self.initial[:-640] + b"\xa5" * 637 + b"Z" * 3)
+        with self.assertRaises(OSError), workspace_output.output_batch(
+                self.target, plan, rollback=True):
+            self.fail("Saldo insuficiente aceite")
+        self.assertFalse(self.target.exists())
+        self.ledger.write_bytes(self.initial[:-640] + b"\xa5" * 636 + b"Z" * 4)
+        with workspace_output.output_batch(self.target, plan, rollback=True) as publish:
+            self.assertTrue(self.ledger.read_bytes().endswith(b"\xa5" * 640))
+            publish("first", bytes(65537))
+            publish("last", b"")
+        with self.assertRaises(ValueError):
+            publish("first", b"")
+        with self.assertRaises(OSError):
+            workspace_output.publish_new(EMPTY, self.root / "other")
+
+    def test_batch_refuses_substitution_and_preserves_uncertain_members(self):
+        with self.assertRaises(OSError), workspace_output.output_batch(
+                self.target, {"first": 3, "last": 1}, rollback=True) as publish:
+            publish("first", b"abc")
+            (self.target / "first").write_bytes(b"xyz")
+            publish("last", b"!")
+        self.assertEqual((self.target / "first").read_bytes(), b"xyz")
+        self.assertFalse((self.target / "last").exists())
+        self.assertTrue(self.ledger.read_bytes().endswith(b"\xa5" * 3 + b"Z" * 637))
+
+    def test_batch_rejects_foreign_entries_and_escaped_destinations(self):
+        with self.assertRaises(OSError), workspace_output.output_batch(
+                self.root.parent / "other", {"one": 1}, rollback=True):
+            self.fail("Pasta exterior")
+        with self.assertRaises(OSError), workspace_output.output_batch(
+                self.target, {"one": 1}, rollback=True) as publish:
+            (self.target / "foreign").write_bytes(b"keep")
+            publish("one", b"x")
+        self.assertEqual(list(self.target.iterdir()), [self.target / "foreign"])
+
     def test_domain_restricts_directory_and_names_before_reservation(self):
         for target in (self.root.parent / "report", self.root / ".biolab-output-a.tmp",
                        self.root / "biolab-quota-v1.blq", self.root / "file.tmp-42"):

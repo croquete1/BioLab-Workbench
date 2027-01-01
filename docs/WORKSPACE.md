@@ -61,6 +61,8 @@ Os três comandos aceitam --output NOVO_FICHEIRO para publicar o resultado compl
 
 O publicador comum aceita até 32 MiB por ficheiro em Windows e Linux x86-64. Exige pasta privada estável sem redirecionamentos, até 10 000 entradas durante a operação, pré-alocação verificável e capacidade para a saída e os temporários presentes. Antes de atualizar, parar produtores antigos e reconciliar os resíduos. Se a reserva falhar, verificar a capacidade e o suporte do volume antes de repetir numa pasta compatível. O formato mantém-se. A reserva ativa termina após a tentativa de limpeza. Na instalação protegida permanece também o débito do ficheiro.
 
+Para publicar fontes ou recolher provas, a pasta nova é filha direta do diretório autorizado. Reservar uma unidade de 64 KiB para a pasta e pelo menos uma por membro, arredondando cada tamanho por excesso. O perfil protegido debita o conjunto de uma vez antes da criação. Uma entrada alheia, uma substituição ou uma ligação adicional interrompe a operação. O coletor conserva canais completos para diagnóstico. A publicação de fontes tenta retirar apenas os membros próprios confirmados em caso de falha.
+
 ### Perfil de publicação instalado
 
 O ficheiro obrigatório [output_profile.json](../scripts/output_profile.json) da árvore de fontes declara `development-v1`. Serve para desenvolvimento com as reservas ativas e não permite qualificar o produto. A instalação protegida exige um perfil local preparado pelo administrador, guardado com o código imutável. Não distribuir o perfil local, que contém caminhos e identidades do sistema.

@@ -135,7 +135,7 @@ def verify(root):
     def install(folder):
         output = folder / "reports"
         output.mkdir(mode=0o700)
-        for module in ("workspace_output", "cli_exit", "output_quota", "output_ledger"):
+        for module in ("workspace_output", "cli_exit", "output_quota", "output_ledger", "release_source"):
             shutil.copyfile(Path(__file__).with_name(module + ".py"), folder / (module + ".py"))
         (folder / "output_profile.json").write_bytes(prepare_profile(ledger, output))
 
@@ -181,6 +181,34 @@ sys.exit(publish(bytes(int(sys.argv[3])),sys.argv[2]))
     require(ledger.read_bytes() == balance(24), "Saldo principal não debitado")
     require((first / ledger.name).read_bytes().endswith(balance(8)[-640:]),
             "Saldo adicional não debitado")
+    def package(folder, expected):
+        child = """import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from release_source import write_release
+try:
+    write_release({"item-fonte.zip":bytes(65537),"item.cdx.json":b"{}","SHA256SUMS":b"test"},
+                  Path(sys.argv[2]))
+except OSError:
+    sys.exit(41)
+"""
+        path = folder / "reports" / "package"
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-B", "-c", child, folder, path],
+            cwd=root, env=dict(env, BIOLAB_QUOTA_LEDGER_PATH=str(first / ledger.name)),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20,
+        )
+        require(result.returncode == expected and not result.stdout and not result.stderr,
+                "Resultado inesperado na publicação do lote")
+        if expected:
+            require(not path.exists(), "Pasta criada sem saldo")
+        else:
+            require({p.name: p.read_bytes() for p in path.iterdir()} == {
+                "item-fonte.zip": bytes(UNIT + 1), "item.cdx.json": b"{}", "SHA256SUMS": b"test",
+            }, "Lote incompleto ou com resíduos")
+
+    package(first, 0)
+    require(ledger.read_bytes() == balance(29), "Lote sem débito integral")
     full = balance(640)
     # Um marcador e duas extensões. Com apenas duas livres a segunda
     # reserva tem de falhar, e a primeira é restituída ao sair.
@@ -247,6 +275,8 @@ sys.exit(publish(b"x", sys.argv[2]))
     require(destination.read_bytes() == b"x" and ledger.read_bytes() == full,
             "Dívida perdida na saída")
     ledger.write_bytes(balance(637))
+    package(second, 41)
+    require(ledger.read_bytes() == balance(637), "Lote recusado consumiu saldo")
     attempt(second, "no-growth", "growth-denied", True)
     require(ledger.read_bytes() == balance(639), "Crescimento recusado alterou o saldo")
     attempt(first, "last", "strict-last", True)
