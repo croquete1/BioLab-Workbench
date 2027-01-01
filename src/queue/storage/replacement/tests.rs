@@ -61,6 +61,24 @@ fn recycled_objects_are_held_empty_until_a_distinct_publication_is_ready() {
     crate::queue::publication_budget::check_contention();
     let home = TaskWorkspace::create(&std::env::temp_dir(), "recycled").unwrap();
     let probe = home.path().join("allocation");
+    // O novo dono não dispõe das reservas do processo anterior.
+    let old = home.path().join("queue.tmp-4294967294-0");
+    let history = home.path().join(".biolab-history-1-a-0.tmp");
+    fs::write(&old, [1u8; 65537]).unwrap();
+    fs::write(&history, []).unwrap();
+    for _ in 0..2 {
+        let prior = crate::queue::publication_budget::account_previous(&probe)
+            .unwrap()
+            .unwrap();
+        assert!(prior.bound >= 3 * 65536);
+        assert_eq!(fs::read(&old).unwrap(), [1u8; 65537]);
+        assert_eq!(fs::metadata(&history).unwrap().len(), 0);
+    }
+    fs::remove_file(old).unwrap();
+    fs::remove_file(history).unwrap();
+    assert!(crate::queue::publication_budget::account_previous(&probe)
+        .unwrap()
+        .is_none());
     {
         let mut file = create_exclusive(&probe).unwrap();
         let lease = crate::queue::publication_budget::reserve(65537).unwrap();

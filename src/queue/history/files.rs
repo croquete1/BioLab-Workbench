@@ -224,6 +224,8 @@ impl Destination {
         let mut reservation = crate::queue::publication_budget::reserve(bound)
             .ok_or(HistoryError::PublicationCapacity)?;
         self.check()?;
+        let previous = crate::queue::publication_budget::account_previous(&self.path)
+            .map_err(|_| HistoryError::PublicationCapacity)?;
         let temp = self
             .path
             .with_file_name(format!(".biolab-history-{}.tmp", unique_suffix()));
@@ -236,6 +238,7 @@ impl Destination {
             file: Some(file),
             id,
             reservation,
+            _previous: previous,
         };
         staged.check()?;
         if !staged
@@ -257,6 +260,7 @@ pub(super) struct StagedFile<'a> {
     file: Option<File>,
     id: FileId,
     reservation: crate::queue::publication_budget::Reservation<'static>,
+    _previous: Option<crate::queue::publication_budget::Reservation<'static>>,
 }
 
 impl StagedFile<'_> {

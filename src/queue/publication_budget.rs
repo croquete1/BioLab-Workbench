@@ -24,6 +24,10 @@ pub(crate) fn reserve(bytes: usize) -> Option<Reservation<'static>> {
     if bytes > MAX_HISTORY_BYTES {
         return None;
     }
+    claim(bytes)
+}
+
+fn claim(bytes: usize) -> Option<Reservation<'static>> {
     let mut reservation = acquire(&ACTIVE, bytes)?;
     reservation.leases = biolab_native_quota::reserve(
         biolab_native_quota::Pool::Publication,
@@ -160,4 +164,83 @@ pub(super) fn check_contention() {
     abandoned.track_private();
     drop(abandoned);
     assert!(acquire(&pool, 0).is_none());
+}
+
+// Conferir a pasta protegida em cada publicação, mesmo depois de reiniciar.
+// O nome apenas seleciona candidatos para contabilização, nunca para limpeza.
+pub(super) fn account_previous(
+    path: &std::path::Path,
+) -> std::io::Result<Option<Reservation<'static>>> {
+    use std::{fs, io};
+    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let parent = if parent.as_os_str().is_empty() {
+        std::path::Path::new(".")
+    } else {
+        parent
+    };
+    let mut total = 0usize;
+    for (index, item) in fs::read_dir(parent)?.enumerate() {
+        if index >= crate::workspace::MAX_WORKSPACE_SCAN_ENTRIES {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let item = item?;
+        let name = item.file_name();
+        let name = name.to_string_lossy();
+        let queue = name.rsplit_once(".tmp-").is_some_and(|(_, tail)| {
+            let mut parts = tail.split('-');
+            let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+            parts.next().is_some_and(number)
+                && parts.next().is_none_or(number)
+                && parts.next().is_none()
+        });
+        if !queue && !(name.starts_with(".biolab-history-") && name.ends_with(".tmp")) {
+            continue;
+        }
+        let info = fs::symlink_metadata(item.path())?;
+        if !info.is_file() {
+            continue;
+        }
+        let bytes = occupied(&item, &info)?.max(info.len()).max(1);
+        let charge = usize::try_from(bytes)
+            .ok()
+            .and_then(|n| n.checked_next_multiple_of(UNIT))
+            .ok_or(io::ErrorKind::InvalidData)?;
+        total = total
+            .checked_add(charge)
+            .filter(|n| *n <= LIMIT)
+            .ok_or(io::ErrorKind::QuotaExceeded)?;
+    }
+    if total == 0 {
+        return Ok(None);
+    }
+    claim(total)
+        .map(Some)
+        .ok_or_else(|| io::ErrorKind::QuotaExceeded.into())
+}
+
+#[cfg(target_os = "linux")]
+fn occupied(_: &std::fs::DirEntry, info: &std::fs::Metadata) -> std::io::Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    info.blocks()
+        .checked_mul(512)
+        .ok_or_else(|| std::io::ErrorKind::InvalidData.into())
+}
+
+#[cfg(windows)]
+fn occupied(item: &std::fs::DirEntry, info: &std::fs::Metadata) -> std::io::Result<u64> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    // FILE_READ_ATTRIBUTES e FILE_FLAG_OPEN_REPARSE_POINT, sem acesso ao conteúdo.
+    let file = std::fs::File::options()
+        .access_mode(0x80)
+        .custom_flags(0x0020_0000)
+        .open(item.path())?;
+    if (info.file_attributes() | file.metadata()?.file_attributes()) & 0x400 != 0 {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    biolab_native_quota::allocation(&file, info.len())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn occupied(_: &std::fs::DirEntry, _: &std::fs::Metadata) -> std::io::Result<u64> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
