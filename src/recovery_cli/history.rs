@@ -166,6 +166,10 @@ impl Request {
             Some((path, root)) => history.inspect_current(path, root).map_err(diagnostic)?,
             None => history,
         };
+        let comparison = match &report {
+            Report::Compare(request) => Some(request.source().to_owned()),
+            _ => None,
+        };
         let mut response = match report {
             Report::Check => json(&history, None),
             Report::Compare(request) => request.render(&history),
@@ -180,7 +184,9 @@ impl Request {
                 destination,
                 &response,
                 [
-                    paths.as_ref().map(|(p, _)| p.as_path()),
+                    comparison
+                        .as_deref()
+                        .or_else(|| paths.as_ref().map(|(p, _)| p.as_path())),
                     files.input.as_deref(),
                 ],
             )

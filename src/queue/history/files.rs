@@ -183,6 +183,20 @@ impl Destination {
         assert!(target
             .stage_from(4, [Some(&root.join("forbidden")), None])
             .is_err());
+        for directory in [left.as_path(), right.as_path(), folder] {
+            let staged = target.stage_from(4, [Some(&a), Some(&b)]).unwrap();
+            let temp = staged.temp.clone();
+            let late = directory.join("late.tmp-2-1");
+            fs::write(&late, b"preserve").unwrap();
+            assert!(matches!(
+                staged.publish(b"test"),
+                Err(HistoryError::PublicationCapacity)
+            ));
+            assert!(!temp.try_exists().unwrap());
+            assert!(!path.try_exists().unwrap());
+            assert_eq!(fs::read(&late).unwrap(), b"preserve");
+            fs::remove_file(late).unwrap();
+        }
         assert_eq!(fs::read(a).unwrap(), b"partial");
         assert_eq!(fs::read(b).unwrap(), b"kept");
         let empty = target.stage(4).unwrap();
@@ -240,11 +254,14 @@ impl Destination {
         &self,
         bytes: &[u8],
         limit: usize,
+        queue_path: &Path,
     ) -> Result<Input, HistoryError> {
-        self.stage(bytes.len())?.publish_bounded(bytes, limit)
+        self.stage_from(bytes.len(), [Some(queue_path), None])?
+            .publish_bounded(bytes, limit)
     }
 
-    pub(super) fn stage(&self, bound: usize) -> Result<StagedFile<'_>, HistoryError> {
+    #[cfg(test)]
+    fn stage(&self, bound: usize) -> Result<StagedFile<'_>, HistoryError> {
         self.stage_from(bound, [None, None])
     }
 
@@ -410,6 +427,19 @@ impl StagedFile<'_> {
             {
                 return Err(HistoryError::PublicationCapacity);
             }
+            use crate::queue::publication_budget::still_covered;
+            if !still_covered(
+                &self.target.path,
+                self.temp.file_name(),
+                self._previous.as_ref(),
+            ) || self
+                .folders
+                .iter()
+                .any(|folder| !still_covered(&folder.path, None, folder._charge.as_ref()))
+            {
+                return Err(HistoryError::PublicationCapacity);
+            }
+            self.check()?;
             fs::hard_link(&self.temp, &self.target.path).map_err(|error| {
                 if error.kind() == io::ErrorKind::AlreadyExists {
                     DestinationChanged

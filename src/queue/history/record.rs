@@ -6,7 +6,7 @@ use super::{
     Capture, FileId, HistoryError, RecoveryHistory,
 };
 use crate::queue::{storage::Origin, Queue, QueueError, RecoveryError, TrackedSnapshot};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 enum Baseline {
@@ -15,6 +15,7 @@ enum Baseline {
 }
 
 pub(crate) struct HistoryPlan {
+    queue_path: PathBuf,
     baseline: Baseline,
     decision: String,
     destination: Destination,
@@ -29,6 +30,7 @@ pub(crate) struct PendingArchive<'a> {
 
 /// O observador conserva uma fotografia, sem reter o bloqueio da fila.
 pub(crate) struct ReviewedQueue {
+    queue_path: PathBuf,
     opening: Arc<()>,
     origin: Origin,
     snapshot: TrackedSnapshot,
@@ -38,6 +40,7 @@ impl ReviewedQueue {
     pub(crate) fn capture(queue: &Queue) -> Result<Self, QueueError> {
         queue.check_document()?;
         Ok(Self {
+            queue_path: queue.storage_path().to_owned(),
             opening: Arc::clone(queue.opening()),
             origin: queue.storage_origin()?,
             snapshot: TrackedSnapshot::from_open_queue(queue)?,
@@ -66,6 +69,7 @@ impl ReviewedQueue {
     ) -> Result<HistoryPlan, HistoryError> {
         HistoryPlan::new(
             &self.snapshot,
+            &self.queue_path,
             self.origin.observed_ids(),
             decision,
             previous,
@@ -77,6 +81,7 @@ impl ReviewedQueue {
 impl HistoryPlan {
     pub(in crate::queue) fn new(
         snapshot: &TrackedSnapshot,
+        queue_path: &Path,
         ids: [FileId; 3],
         decision: String,
         previous: Option<&Path>,
@@ -99,6 +104,7 @@ impl HistoryPlan {
             Baseline::Initial(Capture::Begin.prepare()?.encode(snapshot, ids, 0)?)
         };
         let plan = Self {
+            queue_path: queue_path.to_owned(),
             baseline,
             decision,
             destination,
@@ -136,7 +142,7 @@ impl HistoryPlan {
         };
         let target = self
             .destination
-            .stage_from(prepared.check_capacity()?, [source, None])?;
+            .stage_from(prepared.check_capacity()?, [source, Some(&self.queue_path)])?;
         Ok(PendingArchive {
             plan: self,
             prepared,

@@ -171,6 +171,26 @@ pub(super) fn check_contention() {
 pub(super) fn account_previous(
     path: &std::path::Path,
 ) -> std::io::Result<Option<Reservation<'static>>> {
+    let total = measure(path, None)?;
+    if total == 0 {
+        return Ok(None);
+    }
+    claim(total)
+        .map(Some)
+        .ok_or_else(|| std::io::ErrorKind::QuotaExceeded.into())
+}
+
+// O próprio temporário já dispõe de parcela. Só o seu nome verificado
+// pode ficar fora da segunda medição da pasta de destino.
+pub(super) fn still_covered(
+    path: &std::path::Path,
+    own: Option<&std::ffi::OsStr>,
+    prior: Option<&Reservation<'_>>,
+) -> bool {
+    measure(path, own).is_ok_and(|bytes| bytes <= prior.map_or(0, |p| p.charge))
+}
+
+fn measure(path: &std::path::Path, own: Option<&std::ffi::OsStr>) -> std::io::Result<usize> {
     use std::{fs, io};
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let parent = if parent.as_os_str().is_empty() {
@@ -185,6 +205,9 @@ pub(super) fn account_previous(
         }
         let item = item?;
         let name = item.file_name();
+        if Some(name.as_os_str()) == own {
+            continue;
+        }
         let name = name.to_string_lossy();
         let queue = name.rsplit_once(".tmp-").is_some_and(|(_, tail)| {
             let mut parts = tail.split('-');
@@ -210,12 +233,7 @@ pub(super) fn account_previous(
             .filter(|n| *n <= LIMIT)
             .ok_or(io::ErrorKind::QuotaExceeded)?;
     }
-    if total == 0 {
-        return Ok(None);
-    }
-    claim(total)
-        .map(Some)
-        .ok_or_else(|| io::ErrorKind::QuotaExceeded.into())
+    Ok(total)
 }
 
 #[cfg(target_os = "linux")]
