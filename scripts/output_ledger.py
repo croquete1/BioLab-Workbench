@@ -17,7 +17,16 @@ else:
 _PROFILE = Path(__file__).absolute().with_name("output_profile.json")
 _MAX_PROFILE = 16384
 _PROFILE_LOCK = Lock()
-_pinned: bytes | None = None
+
+
+@dataclass
+class _ProcessBalance:
+    profile: bytes
+    owned: int = 0
+    blocked: bool = False
+
+
+_pinned: _ProcessBalance | None = None
 _FREE = b"Z"
 _USED = b"\xa5"
 
@@ -149,21 +158,38 @@ class Binding:
     installation: Installation
     profile: bytes
 
+    def _balance(self, used: int) -> _ProcessBalance:
+        # Rust pode libertar parcelas temporárias. Só os débitos próprios
+        # deste processo Python constituem um mínimo permanente conhecido.
+        current = _pinned
+        if current is None or current.profile != self.profile or current.blocked:
+            raise OSError("Perfil de publicação indisponível.")
+        if used < current.owned:
+            current.blocked = True
+            raise OSError("Saldo incompatível com as publicações.")
+        return current
+
     def debit(self, charge: int) -> int:
         _require(charge > 0 and charge % UNIT == 0)
         count = charge // UNIT
         with self.installation.locked(self.profile) as (fd, header, used):
-            _require(used + count <= _CAPACITY)
-            os.lseek(fd, len(header) + used, os.SEEK_SET)
-            # Sem estorno automático, mesmo se a publicação for interrompida.
-            _require(os.write(fd, _USED * count) == count)
-            os.fsync(fd)
-            _require(self.installation.read(fd, self.profile, header) == used + count)
-        return count
+            with _PROFILE_LOCK:
+                current = self._balance(used)
+                _require(used + count <= _CAPACITY)
+                os.lseek(fd, len(header) + used, os.SEEK_SET)
+                # Uma escrita incerta exige reconciliação antes de continuar.
+                current.blocked = True
+                _require(os.write(fd, _USED * count) == count)
+                os.fsync(fd)
+                _require(self.installation.read(fd, self.profile, header) == used + count)
+                current.owned += count
+                current.blocked = False
+                return count
 
     def confirm(self, count: int) -> None:
         with self.installation.locked(self.profile) as (_, _, used):
-            _require(used >= count)
+            with _PROFILE_LOCK:
+                _require(0 < count <= self._balance(used).owned)
 
 
 def _load_profile() -> bytes:
@@ -178,8 +204,8 @@ def _load_profile() -> bytes:
     profile = raw.removesuffix(b"\n").removesuffix(b"\r")
     with _PROFILE_LOCK:
         if _pinned is None:
-            _pinned = profile
-        _require(_pinned == profile)
+            _pinned = _ProcessBalance(profile)
+        _require(_pinned.profile == profile and not _pinned.blocked)
     return profile
 
 

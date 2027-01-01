@@ -142,6 +142,34 @@ class InstalledOutputTests(unittest.TestCase):
         self.assertEqual(self.ledger.read_bytes(), self.initial[:-640] + b"\xa5" + b"Z" * 639)
         self.assertEqual(list(self.root.iterdir()), [])
 
+        with self.assertRaises(OSError):
+            workspace_output.publish_new(EMPTY, self.target)
+        self.assertFalse(self.target.exists())
+
+    def test_combined_debits_survive_partial_balance_loss(self):
+        workspace_output.publish_new(EMPTY, self.target)
+        before = self.ledger.read_bytes()
+        folder = self.root / "batch"
+        with self.assertRaises(OSError), workspace_output.output_batch(
+                folder, {"artifact": 1}, rollback=True) as publish:
+            after = self.ledger.read_bytes()
+            # Ainda há duas unidades, suficientes só para o lote.
+            self.ledger.write_bytes(before[:-639] + b"\xa5" + b"Z" * 638)
+            publish("artifact", b"x")
+        self.assertFalse(folder.exists())
+        self.ledger.write_bytes(after)
+        with self.assertRaises(OSError):
+            workspace_output.publish_new(EMPTY, self.root / "again")
+        self.assertEqual(self.ledger.read_bytes(), after)
+        self.assertEqual(self.target.read_bytes(), EMPTY)
+
+    def test_other_writer_can_return_unrelated_units(self):
+        self.ledger.write_bytes(self.initial[:-640] + b"\xa5" * 4 + b"Z" * 636)
+        workspace_output.publish_new(EMPTY, self.target)
+        self.ledger.write_bytes(self.initial[:-640] + b"\xa5" + b"Z" * 639)
+        workspace_output.publish_new(EMPTY, self.root / "again")
+        self.assertEqual(self.ledger.read_bytes(), self.initial[:-640] + b"\xa5" * 2 + b"Z" * 638)
+
     def test_loss_of_domain_before_link_blocks_publication(self):
         original = workspace_output.write_complete
 
