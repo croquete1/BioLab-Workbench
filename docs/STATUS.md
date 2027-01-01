@@ -1,6 +1,6 @@
 # Estado do projeto
 
-Atualizado a 2026-12-30. Consulte os critérios no [roadmap](ROADMAP.md) e as entregas e provas anteriores no [histórico](HISTORICO.md).
+Atualizado a 2027-01-01. Consulte os critérios no [roadmap](ROADMAP.md) e as entregas e provas anteriores no [histórico](HISTORICO.md).
 
 **6 de 47 critérios e 2 de 14 fases encerrados (F00 e F01).**
 
@@ -10,6 +10,8 @@ Atualizado a 2026-12-30. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 - **F01 — Auditoria e seleção de upstreams.** RDKit, OpenMM e Mol* passaram nos smoke tests em Linux e Windows, e o proprietário aceitou a arquitetura de núcleo mínimo com adaptadores externos ([ADR-001, opção B](ADR-001.md#adr-001--núcleo-mínimo-ou-fork-integral)). As decisões seguiram o regime F01 assistido do [AGENTS.md](../AGENTS.md): revisão técnica por agente, não independente, sujeita a revisão posterior. Não autorizam integração, execução científica nem redistribuição.
 
 ## Fase atual: F02 — Núcleo local e isolamento
+
+F02.3 · [PR #621](https://github.com/croquete1/BioLab-Workbench/pull/621), revisão técnica não independente autorizada. Em `85782494cae66c7abbce5f3caf3f1b142d1ceadc`, comparação local de entregas sintéticas aprovada (NTFS e tmpfs, oito casos por sistema, origem não autenticada). CI Windows aprovado e Linux com falha no teste de interrupção da publicação em Rust 1.100.1. O [saldo comum](QUEUE.md#reservas-persistentes-entre-pastas) passa a incluir as extensões transitórias. Revalidar no novo commit, incluindo o perfil de workflows do executor externo. Mantêm-se em aberto a quota física integral e o isolamento do produto.
 
 F02 · CI pós-merge do [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) no [commit integrado](https://github.com/croquete1/BioLab-Workbench/commit/ba7fa3c051647ae35bd4fcbdfe5b7d8bf7dc1cea) em 30/12/2026. Windows Server 2025 PASS (62864435019) e Linux 6/6 PASS (62865220923). A validação do software não fecha os critérios operacionais.
 
@@ -49,7 +51,7 @@ Na F02.1, o [PR #597](https://github.com/croquete1/BioLab-Workbench/pull/597) co
 | --- | --- | --- |
 | F02.1 | CLI Rust, [inventário local](F02.md#comparar-com-esta-máquina) e [conferência do descritor, pedidos e respostas](ADAPTERS.md#conferir-o-descritor-de-um-lote-com-o-catálogo) com o catálogo e os limites do processo. Transporte sintético `fixture-echo` | Operações reais e aceitação integral do contrato; nenhum candidato foi chamado através dele |
 | F02.2 | [Fila persistente](QUEUE.md#contrato-sintético-por-tentativa) com idempotência de pedidos, [custódia fora do observador](QUEUE.md#custódia-fora-do-observador), recuperação, cancelamento e [recuperação de escritas transitórias após perda do dono](F02.md#experimentar-a-perda-do-dono) e [integração com processos do eco](F02.md#integrar-a-fila-e-o-supervisor) | Isolamento revisto e custódia na operação de destino, incluindo ausência de órfãos. Resolução das áreas antigas com nome após perda de todas as guardas |
-| F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com saídas permitidas, [limites de processo](QUEUE.md#limites-nativos-do-processo-de-eco) e provas de [volume cheio](F02.md#esgotar-um-volume-descartável) e [eco confinado](QUEUE.md#isolamento-do-eco-fixo) com [admissão por volume em Windows](F02.md#orçamento-por-volume-em-windows) | [Esgotamento físico em NTFS](F02.md#prova-física-em-ntfs) bloqueado por falta de volume preparado. Confinamento, quotas físicas e testes de escape no produto. Exige revisão independente |
+| F02.3 | [Diretório de trabalho exclusivo](QUEUE.md#diretório-de-trabalho-exclusivo-por-tarefa-f023-proposta) por tarefa, com saídas permitidas, [limites de processo](QUEUE.md#limites-nativos-do-processo-de-eco) e provas de [volume cheio](F02.md#esgotar-um-volume-descartável) e [eco confinado](QUEUE.md#isolamento-do-eco-fixo) com [admissão por volume em Windows](F02.md#orçamento-por-volume-em-windows) | [Esgotamento físico em NTFS](F02.md#prova-física-em-ntfs) a reconfirmar no commit final. Faltam confinamento, quotas físicas e testes de escape no produto |
 
 ### Desenvolvimento em curso
 

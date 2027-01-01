@@ -56,9 +56,15 @@ const CHILD: &str = "BIOLAB_TEST_SCRATCH_PUBLICATION";
 
 fn run_child(test: &str, point: &str, root: &Path) -> Option<i32> {
     use std::time::{Duration, Instant};
+    // Cada filho termina deliberadamente sem Drop. Não sobrepor estas
+    // injeções independentes no mesmo conjunto de reservas nativas.
+    static CRASH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = CRASH.lock().unwrap();
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test])
         .env(CHILD, point)
+        .env("RUST_TEST_NOCAPTURE", "1")
+        .stderr(Stdio::inherit())
         .current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -67,7 +73,10 @@ fn run_child(test: &str, point: &str, root: &Path) -> Option<i32> {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return status.code(),
+            Ok(Some(status)) => {
+                assert_ne!(status.code(), Some(101), "falha no filho {test} em {point}");
+                return status.code();
+            }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
             _ => {
                 let _ = child.kill();

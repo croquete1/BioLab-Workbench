@@ -214,6 +214,11 @@ pub(super) fn change(bytes: usize, add: bool) -> bool {
     }
 }
 
+pub(in crate::queue) fn scratch(count: usize, add: bool) -> bool {
+    const _: () = assert!(super::super::scratch::SLOT_BYTES == UNIT);
+    count > 0 && count <= super::super::scratch::MAX_SLOTS && change(count * UNIT, add)
+}
+
 pub(crate) fn available() -> bool {
     installation::change(0, true)
 }

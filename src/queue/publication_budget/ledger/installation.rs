@@ -20,9 +20,23 @@ static DOMAIN: Mutex<Domain> = Mutex::new(Domain {
 });
 
 fn location() -> io::Result<(PathBuf, bool)> {
-    // O caminho fixado na compilação é obrigatório e exige provisão prévia.
-    if let Some(path) = option_env!("BIOLAB_QUOTA_LEDGER_PATH") {
-        return Ok((PathBuf::from(path), false));
+    select(
+        option_env!("BIOLAB_QUOTA_LEDGER_PATH"),
+        cfg!(debug_assertions),
+    )
+}
+
+fn select(configured: Option<&str>, development: bool) -> io::Result<(PathBuf, bool)> {
+    if let Some(path) = configured {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() {
+            return Err(invalid());
+        }
+        return Ok((path, false));
+    }
+    // Uma cópia de produção nunca inicia um saldo novo junto do binário.
+    if !development {
+        return Err(io::ErrorKind::NotFound.into());
     }
     let exe = std::env::current_exe()?;
     Ok((
@@ -134,15 +148,21 @@ pub(super) fn change(count: usize, add: bool) -> bool {
 pub(super) fn check(root: &Path) {
     let parent = root.join("domain");
     let path = parent.join("biolab-quota-v1.blq");
+    assert!(select(None, false).is_err());
+    assert!(select(Some(""), true).is_err());
+    assert!(select(Some("relative"), false).is_err());
+    assert!(select(None, true).unwrap().1);
+    let configured = select(Some(path.to_str().unwrap()), false).unwrap();
+    assert_eq!(configured, (path.clone(), false));
     let mut a = Domain::default();
     let mut b = Domain::default();
     a.apply(&path, true, 2, true).unwrap();
-    b.apply(&path, true, 3, true).unwrap();
+    b.apply(&configured.0, configured.1, 3, true).unwrap();
     assert!(a.apply(&path, true, 3, false).is_err());
     b.apply(&path, true, 3, false).unwrap();
     let mut restarted = Domain::default();
     assert!(restarted
-        .apply(&path, true, super::SLOTS - 1, true)
+        .apply(&configured.0, configured.1, super::SLOTS - 1, true)
         .is_err());
     assert!(restarted.apply(&path, true, 1, false).is_err());
     assert_eq!(Ledger::load(&path, false, true).unwrap().used, 2);
