@@ -2,6 +2,7 @@
 from contextlib import ExitStack, contextmanager
 import os
 import re
+import secrets
 from pathlib import Path
 import stat
 import tempfile
@@ -9,11 +10,11 @@ import sys
 
 if __package__:
     from .output_quota import MAX_BYTES, Reservation, reserve
-    from .output_ledger import binding
+    from .output_ledger import binding, configured_binding
     from .cli_exit import report_error, write_complete, write_output
 else:
     from output_quota import MAX_BYTES, Reservation, reserve
-    from output_ledger import binding
+    from output_ledger import binding, configured_binding
     from cli_exit import report_error, write_complete, write_output
 
 
@@ -168,6 +169,32 @@ def _publish_reserved(payload, destination, parent, reservation, domain, count,
 
 @contextmanager
 def output_batch(folder, limits, *, rollback, writer=None):
+    with _batch(folder, limits, rollback=rollback, writer=writer) as (publish_member, _):
+        yield publish_member
+
+
+@contextmanager
+def temporary_inputs(files: dict[str, bytes]):
+    """Entradas sintéticas privadas. Nunca seguir TMP numa instalação protegida."""
+    if type(files) is not dict or files.keys() not in (
+            {"previous", "current"}, {"previous.json", "current.json"},
+            {"input", "previous", "current"}, {"d", "q", "r"}):
+        raise ValueError("Conjunto de entradas inválido.")
+    if any(type(data) is not bytes for data in files.values()):
+        raise ValueError("Entrada inválida.")
+    domain = configured_binding()
+    root = domain.installation.root if domain else Path(tempfile.gettempdir()).resolve(strict=True)
+    folder = root / ("benchmark-" + secrets.token_hex(16))
+    limits = {name: len(data) for name, data in files.items()}
+    with _batch(folder, limits, rollback=True, disposable=True) as (publish_member, check):
+        for name, data in files.items():
+            publish_member(name, data)
+        check()
+        yield folder
+
+
+@contextmanager
+def _batch(folder, limits, *, rollback, writer=None, disposable=False):
     """Reservar a pasta e todos os membros antes do primeiro efeito."""
     limits = dict(limits)
     folder = Path(folder).absolute()
@@ -235,26 +262,42 @@ def output_batch(folder, limits, *, rollback, writer=None):
             created[path] = (original, data)
             return original
 
-        try:
-            yield publish_member
-            check()
-        except BaseException:
-            if rollback:
-                for path, (original, data) in reversed(created.items()):
-                    try:
-                        _directory(folder.parent, parent)
-                        _directory(folder, identity)
-                        _owned_content(path, original, 1, data)
-                        path.unlink()
-                    except OSError:
-                        pass
+        def cleanup():
+            complete = True
+            for path, (original, data) in reversed(created.items()):
                 try:
                     _directory(folder.parent, parent)
                     _directory(folder, identity)
-                    folder.rmdir()
+                    _owned_content(path, original, 1, data)
+                    _directory(folder, identity)
+                    path.unlink()
                 except OSError:
-                    pass
+                    complete = False
+            try:
+                _directory(folder.parent, parent)
+                _directory(folder, identity)
+                folder.rmdir()
+                _directory(folder.parent, parent)
+            except OSError:
+                return False
+            try:
+                folder.lstat()
+            except FileNotFoundError:
+                return complete
+            except OSError:
+                return False
+            return False
+
+        try:
+            yield publish_member, check
+            check()
+        except BaseException:
+            if rollback:
+                cleanup()
             raise
+        else:
+            if disposable and not cleanup():
+                raise OSError("Limpeza das entradas não confirmada.")
         finally:
             active = False
 

@@ -5,12 +5,11 @@ nas sessões são valores de fixture, não medições de desempenho.
 """
 import argparse
 import json
-from pathlib import Path
 import statistics
-import tempfile
 import time
 import tracemalloc
 
+from .workspace_output import temporary_inputs
 from . import benchmark_evidence as evidence, benchmark_suite as suite, demo_panel
 from . import hardware_summary, nvidia_summary
 from .cli_exit import exit_cli, report_error, write_output
@@ -80,11 +79,12 @@ def benchmark_case(count, distribution, samples):
         raise ValueError('Parâmetros inválidos.')
     if tracemalloc.is_tracing():
         raise RuntimeError('Executar sem tracemalloc ativo.')
-    with tempfile.TemporaryDirectory() as directory:
-        root = Path(directory)
+    with temporary_inputs({
+        'previous.json': evidence.encode(fixture(count, 0)),
+        'current.json': evidence.encode(fixture(count, 2)),
+    }) as root:
         previous, current = root / 'previous.json', root / 'current.json'
-        previous.write_bytes(evidence.encode(fixture(count, 0)))
-        current.write_bytes(evidence.encode(fixture(count, 2)))
+
         def operation(fn):
             return fn(previous, current, include_vram_distribution=distribution)
 

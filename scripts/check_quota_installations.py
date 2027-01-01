@@ -209,6 +209,40 @@ except OSError:
 
     package(first, 0)
     require(ledger.read_bytes() == balance(29), "Lote sem débito integral")
+    def inputs(folder, interrupt):
+        child = """import os,sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from workspace_output import temporary_inputs
+with temporary_inputs({"previous": bytes(65537), "current": b"b"}) as area:
+    if area.parent != Path(sys.argv[1]) / "reports":
+        sys.exit(42)
+    if sys.argv[2] == "True":
+        os._exit(37)
+"""
+        root_path = folder / "reports"
+        before = set(root_path.iterdir())
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-B", "-c", child, folder, str(interrupt)],
+            cwd=root, env=dict(env, TMPDIR=str(root), TEMP=str(root), TMP=str(root)),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20,
+        )
+        require(result.returncode == (37 if interrupt else 0) and not result.stdout
+                and not result.stderr, "Ensaio de entradas privadas")
+        after = set(root_path.iterdir())
+        if interrupt:
+            require(before < after and len(after - before) == 1, "Pasta da interrupção")
+            area, = after - before
+            require({p.name: p.read_bytes() for p in area.iterdir()} == {
+                "previous": bytes(UNIT + 1), "current": b"b",
+            }, "Perda das entradas após interrupção")
+        else:
+            require(before == after, "Resíduos após medição")
+
+    inputs(first, True)
+    require(ledger.read_bytes() == balance(33), "Perda do débito após interrupção")
+    inputs(second, False)
+    require(ledger.read_bytes() == balance(37), "Perda do débito após limpeza")
     full = balance(640)
     # Um marcador e duas extensões. Com apenas duas livres a segunda
     # reserva tem de falhar, e a primeira é restituída ao sair.

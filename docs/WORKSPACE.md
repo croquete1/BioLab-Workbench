@@ -63,6 +63,14 @@ O publicador comum aceita até 32 MiB por ficheiro em Windows e Linux x86-64. Ex
 
 Para publicar fontes ou recolher provas, a pasta nova é filha direta do diretório autorizado. Reservar uma unidade de 64 KiB para a pasta e pelo menos uma por membro, arredondando cada tamanho por excesso. O perfil protegido debita o conjunto de uma vez antes da criação. Uma entrada alheia, uma substituição ou uma ligação adicional interrompe a operação. O coletor conserva canais completos para diagnóstico. A publicação de fontes tenta retirar apenas os membros próprios confirmados em caso de falha.
 
+### Entradas temporárias dos benchmarks
+
+As medições de exportação A2, pares de intercâmbio, comparação de filas, alinhamento com leitura de ficheiros e comparação de evidências usam uma pasta exclusiva por caso. Em instalação protegida a pasta fica na raiz vinculada. Só o perfil de desenvolvimento usa a localização temporária do sistema. Não há mudança dos argumentos nem dos formatos.
+
+Antes de atualizar, verificar o suporte de pré-alocação e ligações físicas. Dimensionar o saldo para a soma dos casos e para os restantes produtores. Em Windows, num ensaio sintético com uma amostra por caso, a matriz v1 consumiu 179 unidades de 64 KiB e a v2 mais 290 das 640 disponíveis. São observações desta matriz. Cada medição reserva os tamanhos reais. Falta de saldo interrompe a execução. Não criar outro registo para repetir.
+
+A preparação, as verificações de identidade e a limpeza ficam fora dos intervalos cronometrados. Os bytes originais mantêm-se em memória para comparação até à limpeza. A medição de memória da operação não inclui essa preparação. Uma saída abrupta pode deixar a pasta e os ficheiros. Preservar entradas desconhecidas para reconciliação. Mesmo a remoção confirmada dos nomes não restitui o saldo, pois não prova a libertação física de todos os blocos.
+
 ### Perfil de publicação instalado
 
 O ficheiro obrigatório [output_profile.json](../scripts/output_profile.json) da árvore de fontes declara `development-v1`. Serve para desenvolvimento com as reservas ativas e não permite qualificar o produto. A instalação protegida exige um perfil local preparado pelo administrador, guardado com o código imutável. Não distribuir o perfil local, que contém caminhos e identidades do sistema.

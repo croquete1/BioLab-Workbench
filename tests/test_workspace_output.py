@@ -38,6 +38,61 @@ class InstalledOutputTests(unittest.TestCase):
         scope.start()
         self.addCleanup(scope.stop)
 
+    def test_installed_benchmarks_use_only_the_bound_root_and_share_debits(self):
+        from scripts import (benchmark_a2_export, benchmark_evidence_compare,
+                             benchmark_exchange_log, benchmark_queue_compare,
+                             benchmark_queue_matching)
+
+        with patch.object(tempfile, "gettempdir", side_effect=AssertionError):
+            benchmark_a2_export.benchmark_case(1, 1)
+            benchmark_evidence_compare.benchmark_case(1, False, 1)
+            benchmark_exchange_log.benchmark_case(1, 1, 1)
+            benchmark_queue_compare.benchmark_case(1, 1)
+            benchmark_queue_matching.benchmark_pipeline_case(1, "identical", 1)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(self.ledger.read_bytes(), self.initial[:-640] + b"\xa5" * 17 + b"Z" * 623)
+
+    def test_private_inputs_cancel_without_refund_or_recursive_cleanup(self):
+        inputs = {"previous": bytes(65537), "current": b""}
+        with self.assertRaises(KeyboardInterrupt), workspace_output.temporary_inputs(inputs) as folder:
+            self.assertEqual(folder.parent, self.root)
+            self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, inputs)
+            raise KeyboardInterrupt
+        self.assertFalse(folder.exists())
+        self.assertTrue(self.ledger.read_bytes().endswith(b"\xa5" * 4 + b"Z" * 636))
+        with self.assertRaises(OSError), workspace_output.temporary_inputs(inputs) as folder:
+            (folder / "current").rename(folder / "other")
+            (folder / "current").write_bytes(b"")
+        self.assertEqual({p.name for p in folder.iterdir()}, {"current", "other"})
+        self.assertTrue(self.ledger.read_bytes().endswith(b"\xa5" * 8 + b"Z" * 632))
+
+    def test_private_inputs_refuse_unknown_layout_collision_and_exhaustion(self):
+        with self.assertRaises(ValueError), workspace_output.temporary_inputs({"other": b""}):
+            self.fail()
+        inputs = {"previous": b"a", "current": b"b"}
+        existing = self.root / ("benchmark-" + "0" * 32)
+        existing.mkdir()
+        with patch.object(workspace_output.secrets, "token_hex", return_value="0" * 32), \
+                self.assertRaises(FileExistsError), workspace_output.temporary_inputs(inputs):
+            self.fail()
+        self.assertEqual(self.ledger.read_bytes(), self.initial)
+        low = self.initial[:-640] + b"\xa5" * 638 + b"Z" * 2
+        self.ledger.write_bytes(low)
+        with self.assertRaises(OSError), workspace_output.temporary_inputs(inputs):
+            self.fail()
+        self.assertEqual(list(self.root.iterdir()), [existing])
+        self.assertEqual(self.ledger.read_bytes(), low)
+
+    def test_private_cleanup_error_blocks_a_successful_measurement(self):
+        with patch.object(Path, "unlink", autospec=True, side_effect=OSError), \
+                self.assertRaises(OSError), workspace_output.temporary_inputs(
+                    {"previous": b"a", "current": b"b"}):
+            self.fail("Falha na preparação ignorada")
+        with patch.object(Path, "rmdir", side_effect=OSError), self.assertRaises(OSError), \
+                workspace_output.temporary_inputs({"previous": b"a", "current": b"b"}) as folder:
+            self.assertTrue(folder.exists())
+        self.assertEqual(list(folder.iterdir()), [])
+
     def test_oversized_member_is_refused_before_any_debit(self):
         plan = {"first": 0, "last": 32 * 1024 * 1024 + 1}
         with self.assertRaises(OSError), workspace_output.output_batch(

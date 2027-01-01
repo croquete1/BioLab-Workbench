@@ -209,7 +209,7 @@ def _load_profile() -> bytes:
     return profile
 
 
-def binding(destination: Path) -> Binding | None:
+def configured_binding(destination: Path | None = None) -> Binding | None:
     profile = _load_profile()
     if profile == b'"development-v1"':
         return None
@@ -218,14 +218,20 @@ def binding(destination: Path) -> Binding | None:
     except RecursionError as exc:
         raise ValueError("Perfil inválido.") from exc
     _require(type(data) is list and len(data) == 6 and data[0] == "quota-v1"
-             and type(data[1]) is str and data[2] == str(destination.parent))
-    _require(destination.name not in ("", ".", ".."))
-    name = destination.name.lower()
-    _require(not name.startswith(".biolab-") and name != "biolab-quota-v1.blq"
-             and not _temporary(name))
-    installation = Installation(Path(data[1]), destination.parent)
+             and type(data[1]) is str and type(data[2]) is str)
+    if destination is not None:
+        _require(data[2] == str(destination.parent))
+        _require(destination.name not in ("", ".", ".."))
+        name = destination.name.lower()
+        _require(not name.startswith(".biolab-") and name != "biolab-quota-v1.blq"
+                 and not _temporary(name))
+    installation = Installation(Path(data[1]), Path(data[2]))
     _require(installation.snapshot()[0] == profile)
     return Binding(installation, profile)
+
+
+def binding(destination: Path) -> Binding | None:
+    return configured_binding(destination)
 
 
 if __name__ == "__main__":

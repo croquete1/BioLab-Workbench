@@ -8,11 +8,10 @@ import json
 import platform
 import statistics
 import sys
-from pathlib import Path
-import tempfile
 import time
 import tracemalloc
 
+from .workspace_output import temporary_inputs
 from . import queue_compare as qc, queue_summary as qs
 from .benchmark_queue_compare import canonical
 
@@ -193,10 +192,8 @@ def benchmark_pipeline_case(count, scenario, samples=9):
                          qs.summarize_queue(old), qs.summarize_queue(new)))
     left, right = canonical(old), canonical(new)
     del old, new
-    with tempfile.TemporaryDirectory() as directory:
-        previous, current = Path(directory) / 'previous', Path(directory) / 'current'
-        previous.write_bytes(left)
-        current.write_bytes(right)
+    with temporary_inputs({'previous': left, 'current': right}) as root:
+        previous, current = root / 'previous', root / 'current'
         operations = measure({'baseline': baseline_pipeline, 'conservation': qc.read_comparison},
                              (previous, current), expected, samples)
     return {'scenario': scenario, 'jobs_per_snapshot': count, 'samples': samples,
