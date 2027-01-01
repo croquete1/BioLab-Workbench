@@ -260,6 +260,29 @@ def target_runner():
     return 'target."cfg(all())".runner = ' + json.dumps(args, ensure_ascii=False)
 
 
+def _failure_summary(output, platform, toolchain, status):
+    """Só identificar alvos e testes conhecidos. O código de saída continua decisivo."""
+    version = toolchain if toolchain in ('1.89.0', '1.90.0', '1.100.1') else 'local'
+    prefix = f'CI Rust: versão={version} cargo={status}'
+    required = required_successes(platform)
+    target = None
+    try:
+        for raw in physical_lines(output):
+            line = raw.strip()
+            match = TARGET.fullmatch(line)
+            if match:
+                target = match[1].replace('\\', '/')
+            elif line.startswith(('Running ', 'Doc-tests ', 'test result:')):
+                target = None
+            elif target in required and line.startswith('test ') and line.endswith(' ... FAILED'):
+                name = line[5:-len(' ... FAILED')]
+                if name in required[target]:
+                    return f'{prefix} alvo={target} teste={name}'
+    except ValueError:
+        pass
+    return f'{prefix} teste não identificado'
+
+
 def run_cargo(toolchain=None, *, platform=None, stream=None):
     platform = sys.platform if platform is None else platform
     stream = sys.stdout if stream is None else stream
@@ -279,6 +302,7 @@ def run_cargo(toolchain=None, *, platform=None, stream=None):
                     '--config', target_runner()]
         status, output = _run_logged(command, stream)
         if status:
+            _publish(stream, '\n' + _failure_summary(output, platform, toolchain, status) + '\n')
             return 1
         try:
             totals = verify_output(output, platform)

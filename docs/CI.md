@@ -100,6 +100,8 @@ Para validar a cobertura, disponibilizar os dois CPython exatos em cada executor
 
 ## Instalações dos testes Rust
 
+Quando Cargo termina com erro, o controlador acrescenta ao fim do registo o código de saída e a versão pedida da matriz (`local` se não estiver identificada). Só inclui o primeiro teste falhado reconhecido na referência do alvo e do sistema. Uma interrupção antes do relatório pode ficar sem teste identificado. Conservar o registo completo do executor por SHA, incluindo compilação e limites do ambiente. O resumo não altera o resultado nem substitui essa prova.
+
 O comando `python -B -m scripts.run_ci_rust --toolchain 1.89.0` usa o mesmo [executor](../scripts/ci_rust_target.py) para as três versões da matriz. O Cargo continua a descobrir, compilar e executar todos os alvos. A configuração vale apenas para esta invocação. Cada binário de teste é copiado para uma pasta exclusiva junto do artefacto original. Os filhos lançados pelo próprio binário voltam a usar essa cópia, incluindo após a morte do dono. Os argumentos, o diretório corrente, os canais de saída e os erros chegam ao mesmo validador.
 
 O Rust 1.89.0 colocou os alvos em `target/debug/deps`. A dívida intencional de um ensaio de abandono podia esgotar o saldo dos alvos seguintes. A instalação de ensaio termina depois do processo. O executor não repõe qualquer registo existente nem aumenta o limite de 640 parcelas. A CLI construída separadamente conserva o seu domínio. A prova de produção com caminho comum continua em `python -B -m scripts.check_quota_installations`.

@@ -199,6 +199,18 @@ class RustCITests(unittest.TestCase):
                 process.wait.assert_called_once_with()
                 process.kill.assert_not_called()
             self.assertTrue(stream.getvalue().startswith(output))
+            if status:
+                self.assertIn('CI Rust: versão=1.89.0 cargo=101 teste não identificado', stream.getvalue())
+        target = 'tests/scratch_limit.rs'
+        name, = ci.required_successes('linux')[target]
+        header = f'Running {target} (target/fixture)\n'
+        failed = f'test {name} ... FAILED'
+        summary = ci._failure_summary(header + failed, 'linux', '1.89.0', 101)
+        self.assertEqual(summary, f'CI Rust: versão=1.89.0 cargo=101 alvo={target} teste={name}')
+        for log in (failed, header + 'test PRIVATE ... FAILED', header + 'PRIVATE\x85' + failed,
+                    header + 'Running tests/PRIVATE.rs (target/fixture)\n' + failed):
+            self.assertEqual(ci._failure_summary(log, 'linux', 'PRIVATE', -9),
+                             'CI Rust: versão=local cargo=-9 teste não identificado')
         with patch.object(ci.subprocess, 'Popen', side_effect=OSError):
             self.assertEqual(ci.run_cargo(platform='linux', stream=StringIO()), 1)
 
