@@ -142,6 +142,47 @@ class RustCITests(unittest.TestCase):
                 ci.verify_output(altered, 'linux')
 
     def test_cargo_command_and_failure_propagation(self):
+        import tomllib
+        from scripts import ci_rust_target
+        runner = tomllib.loads(ci.target_runner())['target']['cfg(all())']['runner']
+        self.assertEqual(runner, [sys.executable, '-I', '-S', '-B',
+                                  str(Path(ci_rust_target.__file__).resolve())])
+        with tempfile.TemporaryDirectory() as tmp:
+            deps = Path(tmp) / 'build com espaços' / 'deps'
+            deps.mkdir(parents=True)
+            source = deps / 'recovery-0123456789abcdef'
+            source.write_bytes(b'fixture')
+            state = deps / '.biolab-state-v1'
+            state.mkdir()
+            ledger = state / 'biolab-quota-v1.blq'
+            ledger.write_bytes(bytes([165]) * 640)
+            seen = []
+
+            def execute(command, *, check):
+                self.assertFalse(check)
+                binary = Path(command[0])
+                self.assertEqual(command[1:], ['--exact', 'case'])
+                self.assertEqual(binary.read_bytes(), source.read_bytes())
+                self.assertEqual(binary.parent.parent, deps)
+                self.assertNotIn(binary.parent, seen)
+                seen.append(binary.parent)
+                (binary.parent / state.name).mkdir()
+                return subprocess.CompletedProcess(command, 101)
+
+            with patch.object(ci_rust_target.subprocess, 'run', side_effect=execute):
+                for _ in range(2):
+                    self.assertEqual(ci_rust_target.run(source, ['--exact', 'case']), 101)
+                    self.assertFalse(seen[-1].exists())
+                    self.assertEqual(ledger.read_bytes(), bytes([165]) * 640)
+                with self.assertRaises(ValueError):
+                    ci_rust_target.run(ledger, [])
+                deps = Path(tmp) / 'biolab-core' / '0123456789abcdef' / 'out'
+                deps.mkdir(parents=True)
+                source = deps / source.name
+                source.write_bytes(b'fixture')
+                self.assertEqual(ci_rust_target.run(source, ['--exact', 'case']), 101)
+            self.assertEqual(len(seen), 3)
+
         for status, output, expected in ((0, fixture(), 0), (0, '', 1), (101, fixture(), 1)):
             stream = StringIO()
             process = MagicMock()
@@ -150,7 +191,8 @@ class RustCITests(unittest.TestCase):
             process.__enter__.return_value = process
             with patch.object(ci.subprocess, 'Popen', return_value=process) as run:
                 self.assertEqual(ci.run_cargo('1.89.0', platform='linux', stream=stream), expected)
-                run.assert_called_once_with(['cargo', '+1.89.0', 'test', '--locked', '--offline', '--color', 'never'],
+                run.assert_called_once_with(['cargo', '+1.89.0', 'test', '--locked', '--offline', '--color', 'never',
+                                             '--config', ci.target_runner()],
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             encoding='utf-8', errors='replace', bufsize=1)
                 process.wait.assert_called_once_with()

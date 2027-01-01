@@ -97,3 +97,9 @@ Reutiliza todos os controlos do auditor existente, exige oito checks obrigatóri
 O relatório local de `docs.yml/rust` conta 20 exclusões. O passo 5 de Ubuntu não encontrou CPython 3.13.18. Ficaram por executar os passos 6–14 (versão exata, versões Rust, obtenção de dependências com `cargo fetch --locked`, dependências exatas, formatação, Clippy, compilação, testes e metadados), 15–17 (CPython 3.15.3, confirmação e metadados) e 18–23 (versão, compilação e testes para Rust 1.90.0 e 1.89.0). A última exclusão abrange o job Windows inteiro.
 
 Para validar a cobertura, disponibilizar os dois CPython exatos em cada executor (3.13.17 em Windows em vez de 3.13.18) e comparar por SO, SHA, versão e comando os registos dos perfis com os passos aplicáveis do YAML. Contar como pendente qualquer passo sem prova, mesmo com estado agregado verde. O CPython 3.14.11 pertence a outro job.
+
+## Instalações dos testes Rust
+
+O comando `python -B -m scripts.run_ci_rust --toolchain 1.89.0` usa o mesmo [executor](../scripts/ci_rust_target.py) para as três versões da matriz. O Cargo continua a descobrir, compilar e executar todos os alvos. A configuração vale apenas para esta invocação. Cada binário de teste é copiado para uma pasta exclusiva junto do artefacto original. Os filhos lançados pelo próprio binário voltam a usar essa cópia, incluindo após a morte do dono. Os argumentos, o diretório corrente, os canais de saída e os erros chegam ao mesmo validador.
+
+O Rust 1.89.0 colocou os alvos em `target/debug/deps`. A dívida intencional de um ensaio de abandono podia esgotar o saldo dos alvos seguintes. A instalação de ensaio termina depois do processo. O executor não repõe qualquer registo existente nem aumenta o limite de 640 parcelas. A CLI construída separadamente conserva o seu domínio. A prova de produção com caminho comum continua em `python -B -m scripts.check_quota_installations`.

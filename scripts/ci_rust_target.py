@@ -1,0 +1,30 @@
+"""Instalação portátil exclusiva de um alvo libtest e dos seus filhos."""
+
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def run(binary, args):
+    source = Path(binary).absolute()
+    name = re.fullmatch(r"[a-zA-Z0-9_]+-([0-9a-f]{16})(?:\.exe)?", source.name)
+    folder = source.parent
+    if (not name or source.is_symlink() or not source.is_file()
+            or not (folder.name == "deps" or
+                    (folder.name == "out" and folder.parent.name == name[1]
+                     and folder.parent.parent.name == "biolab-core"))):
+        raise ValueError("Alvo libtest inesperado.")
+    # O diretório de build já permite executar o alvo. Não depender de /tmp
+    # executável nem tocar no saldo de outras instalações, mesmo após falha.
+    with tempfile.TemporaryDirectory(dir=source.parent, prefix="ci-") as home:
+        target = Path(home) / source.name
+        shutil.copy(source, target)
+        result = subprocess.run([str(target), *args], check=False)
+        return result.returncode if result.returncode >= 0 else 128 - result.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(run(sys.argv[1], sys.argv[2:]))

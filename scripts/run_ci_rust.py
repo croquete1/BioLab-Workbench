@@ -1,5 +1,7 @@
 """Executar Cargo test no CI e conferir cobertura dos alvos Rust observados."""
 import argparse
+import json
+from pathlib import Path
 import os
 from io import StringIO
 import re
@@ -250,6 +252,13 @@ def _run_logged(command, stream):
     return status, output.getvalue()
 
 
+def target_runner():
+    # O formato de lista preserva espaços e não usa uma shell.
+    script = Path(__file__).resolve().with_name('ci_rust_target.py')
+    args = [sys.executable, '-I', '-S', '-B', str(script)]
+    return 'target."cfg(all())".runner = ' + json.dumps(args, ensure_ascii=False)
+
+
 def run_cargo(toolchain=None, *, platform=None, stream=None):
     platform = sys.platform if platform is None else platform
     stream = sys.stdout if stream is None else stream
@@ -265,7 +274,8 @@ def run_cargo(toolchain=None, *, platform=None, stream=None):
             _publish(stream, 'CI Rust: referência de cobertura incoerente; Cargo não iniciado.\n')
             return 1
         command = ['cargo'] + (['+' + toolchain] if toolchain is not None else [])
-        command += ['test', '--locked', '--offline', '--color', 'never']
+        command += ['test', '--locked', '--offline', '--color', 'never',
+                    '--config', target_runner()]
         status, output = _run_logged(command, stream)
         if status:
             return 1
