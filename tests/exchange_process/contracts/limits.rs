@@ -17,29 +17,13 @@ use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::Duration;
 
-pub(super) const BOUNDED: &[u8] = include_bytes!("../../fixtures/adapter-bounded-v1.tsv");
+include!("probe.rs");
 const TIMED_OUT: i32 = 20;
 const UNCONFIRMED: i32 = 21;
 const EXCEEDED: i32 = 22;
 const NONZERO: i32 = 23;
 const REFUSED: i32 = 24;
 const CANCELLED: i32 = 25;
-
-fn in_clean_scratch(scratch: &TaskWorkspace, probe: impl FnOnce() -> Invocation) -> Invocation {
-    let marker = fs::read_dir(scratch.path())
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .file_name();
-    let result = probe();
-    let remaining: Vec<_> = fs::read_dir(scratch.path())
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert_eq!(remaining, [marker]);
-    result
-}
 
 #[test]
 fn the_same_memory_request_fits_alone_but_is_denied_across_the_two_live_processes() {
@@ -76,35 +60,6 @@ fn start<'a>(
     let ids = contracts.submit(&mut queue, &specs).unwrap();
     let attempts = contracts.start(&mut queue, &site.areas, &ids).unwrap();
     (site, queue, contracts, attempts)
-}
-
-pub(super) fn probe(descriptor: &AdapterDescriptor, request: &Request, mode: &str) -> Invocation {
-    let scratch = TaskWorkspace::create(&std::env::temp_dir(), "probe").unwrap();
-    let result = in_clean_scratch(&scratch, || {
-        probe_in(descriptor, request, mode, scratch.path())
-    });
-    scratch.finish().unwrap();
-    result
-}
-
-pub(super) fn probe_in(
-    descriptor: &AdapterDescriptor,
-    request: &Request,
-    mode: &str,
-    folder: &std::path::Path,
-) -> Invocation {
-    let mut child = ChildGuard(Some(
-        fixture_command("echo_probe.py", mode)
-            .current_dir(folder)
-            .spawn()
-            .unwrap(),
-    ));
-    let mut input = child.0.as_mut().unwrap().stdin.take().unwrap();
-    write_request("1", descriptor, request, &mut input).unwrap();
-    drop(input);
-    let result = finish_before(child, Duration::from_secs(30));
-    assert!(!result.stdout_over_limit);
-    result
 }
 
 fn invoke(queue: &Queue, attempt: &FixtureAttempt, mode: &str) -> Invocation {
@@ -366,7 +321,7 @@ fn old_stop_cannot_acknowledge_the_partial_reply_of_a_new_attempt() {
 
 #[test]
 fn confined_echo_proves_the_contract_and_releases_the_private_reservation() {
-    let _capacity = crate::contracts::disposable::capacity();
+    let _capacity = super::schedule::capacity();
     use biolab_core::exchange::parse_response;
     use biolab_core::queue::fixture::CaptureEcho;
     use biolab_core::queue::scratch::{Finish, ScratchQueue, SLOT_BYTES};

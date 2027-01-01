@@ -11,25 +11,18 @@ mod loss;
 #[cfg(any(windows, target_os = "linux"))]
 #[path = "fixtures/custody_blocked.rs"]
 mod refusal;
-#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
-#[path = "recovery/scratch.rs"]
-mod scratch;
+
 #[path = "recovery/stream.rs"]
 mod stream;
-#[path = "recovery/tracked.rs"]
-mod tracked;
 
 use biolab_core::queue::{ProcessCleanup, Queue, QueueError, RecoveryError, State, MAX_JOBS};
 use biolab_core::recovery::{GuardedAttempt, ReleaseError};
 use biolab_core::workspace::{OutputPlan, Quota, TaskWorkspace, WorkspaceError, OWNER_MARKER};
 use std::fs;
 
-const EMPTY: ProcessCleanup = ProcessCleanup::ConfirmedEmpty;
-const QUOTA: Quota = Quota {
-    max_files: 1,
-    max_total_bytes: 3,
-    max_entries: 4,
-};
+#[path = "recovery/common.rs"]
+mod common;
+use common::{plan, EMPTY, QUOTA};
 
 fn queued() -> (TaskWorkspace, Queue) {
     // O pai é o dono exterior dos descartáveis, inclusive dos que a prova deve preservar.
@@ -39,10 +32,6 @@ fn queued() -> (TaskWorkspace, Queue) {
         .submit_batch(&[("a", "fixture"), ("b", "fixture")])
         .unwrap();
     (root, queue)
-}
-
-fn plan() -> OutputPlan {
-    OutputPlan::new(&["out/item"], QUOTA).unwrap()
 }
 
 // Esgotar a publicação sem retirar a fila original. Uma troca do TSV é

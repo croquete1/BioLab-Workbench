@@ -79,16 +79,34 @@ class RustCITests(unittest.TestCase):
         for platform in ('linux', 'win32'):
             for grow in (False, True):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
-                self.assertEqual(len(totals), 16)
+                self.assertEqual(len(totals), 19)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
                 self.assertEqual(totals['src/lib.rs'][0], (169 if platform == 'linux' else 171) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 63 if platform == 'linux' else 61)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 133)
+                self.assertEqual(totals['tests/exchange_process.rs'], (58, 0))
+                self.assertEqual(totals['tests/exchange_disposable.rs'], (75, 0))
                 self.assertEqual(totals['tests/queue_cli.rs'], (84, 0))
                 self.assertEqual(totals['tests/scratch_limit.rs'], (1, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (145 if platform == 'linux' else 144, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (54, 0))
+                self.assertEqual(totals['tests/recovery_scratch.rs'], (34, 0))
+                self.assertEqual(totals['tests/recovery_tracked.rs'], (57 if platform == 'linux' else 56, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
+
+    def test_transferred_cases_cannot_be_swapped_between_installations(self):
+        for platform in ('linux', 'win32'):
+            required = ci.required_successes(platform)
+            for original, moved in (('recovery', 'recovery_scratch'),
+                                    ('recovery', 'recovery_tracked'),
+                                    ('exchange_process', 'exchange_disposable')):
+                with self.subTest(platform=platform, moved=moved):
+                    first, second = (f"test {min(required['tests/' + key + '.rs'])} ... ok"
+                                     for key in (original, moved))
+                    report = fixture(platform)
+                    self.assertEqual((report.count(first), report.count(second)), (1, 1))
+                    swapped = report.replace(first, 'SWAP').replace(second, first).replace('SWAP', second)
+                    with self.assertRaisesRegex(ValueError, 'Identidades Rust ausentes'):
+                        ci.verify_output(swapped, platform)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
         data = fixture(grow=True)
@@ -146,7 +164,7 @@ class RustCITests(unittest.TestCase):
         import tomllib
         from scripts import ci_rust_target
         with patch.object(ci_rust_target.sys, "platform", "linux"):
-            for name in ("biolab_core", "queue", "recovery"):
+            for name in ("biolab_core", "queue", "recovery", "recovery_scratch", "recovery_tracked"):
                 binary = f"{name}-0123456789abcdef"
                 self.assertEqual(ci_rust_target.test_args(binary, []), ["--test-threads=1"])
                 explicit = ["--test-threads=8"]
@@ -644,7 +662,7 @@ class RustCITests(unittest.TestCase):
         line_limit = max(map(len, report.splitlines(keepends=True)))
         with (patch.object(ci, 'MAX_LOG_CHARS', len(report)),
               patch.object(ci, 'MAX_LINE_CHARS', line_limit)):
-            self.assertEqual(len(ci.verify_output(report, 'linux')), 16)
+            self.assertEqual(len(ci.verify_output(report, 'linux')), 19)
             with self.assertRaises(ci.LogLimitError):
                 ci.verify_output(report + 'x', 'linux')
             with patch.object(ci, 'MAX_LINE_CHARS', line_limit - 1):

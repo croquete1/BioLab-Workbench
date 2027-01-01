@@ -914,6 +914,10 @@ fn state_survives_reopen_and_running_becomes_interrupted() {
     assert_eq!(queue.submit("done", "x").unwrap(), 1);
 }
 
+// Estes quatro cenários exigem 128 nomes ocupados na mesma instalação.
+// Manter os ficheiros reais sem somar quatro reservas de colisão independentes.
+static COLLISION_BATCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn save_candidate(dir: &Dir, attempt: u32) -> PathBuf {
     let mut path = dir.file().into_os_string();
     path.push(format!(".tmp-{}-{attempt}", std::process::id()));
@@ -987,6 +991,7 @@ fn unconfirmed_or_stale_cleanup_never_requeues_a_prefix_or_a_new_attempt() {
         queue.requeue_observed(&vec![first; biolab_core::queue::MAX_JOBS + 1]),
         Err(RecoveryError::Queue(QueueError::Full))
     ));
+    let _batch = COLLISION_BATCH.lock().unwrap();
     for candidate in 0..128 {
         fs::write(save_candidate(&dir, candidate), b"occupied").unwrap();
     }
@@ -1109,6 +1114,7 @@ fn requeue_batch_never_commits_a_prefix_on_error() {
         queue.requeue_batch(&vec![1; biolab_core::queue::MAX_JOBS + 1]),
         Err(QueueError::Full)
     ));
+    let _batch = COLLISION_BATCH.lock().unwrap();
     for attempt in 0..128 {
         fs::write(save_candidate(&dir, attempt), b"occupied").unwrap();
     }
@@ -1132,6 +1138,7 @@ fn failed_save_leaves_memory_and_disk_unchanged() {
     queue.submit("a", "x").unwrap();
     let before = fs::read(dir.file()).unwrap();
     // Ocupar todos os candidatos do lote, incluindo um diretório com sentinela.
+    let _batch = COLLISION_BATCH.lock().unwrap();
     for attempt in 0..128 {
         let candidate = save_candidate(&dir, attempt);
         if attempt == 0 {
@@ -2275,6 +2282,7 @@ fn process_reports_are_bound_to_running_attempts_and_atomic_on_write_failure() {
         queue.record_process_reports(&vec![a; MAX_JOBS + 1]),
         Err(QueueError::Full)
     ));
+    let _batch = COLLISION_BATCH.lock().unwrap();
     for attempt in 0..128 {
         fs::write(save_candidate(&dir, attempt), b"occupied").unwrap();
     }
