@@ -9,6 +9,8 @@
 
 ## Débito persistente da fila
 
+Executar `python -B -m unittest tests.test_workspace_output` em ambos os sistemas. Verificar limites, reserva parcial, troca da pasta, conteúdo alterado e crescimento após fecho. Executar `python -B -m scripts.check_quota_installations` apenas num domínio de ensaio sem outros produtores. O Python ocupa 512 e 128 posições em simultâneo. Exigir recusa pelo Rust com saldo intacto e criação após libertação. Esta prova não mede a retenção total no volume.
+
 Executar `cargo test --locked --offline --test queue abrupt_owner_exit_recovers_without_removing_sidecar` numa instalação de teste própria. Conferir o saldo após perda do dono, reabertura e crescimento. Exigir cinco unidades após a saída parcial, sete após a segunda fila, dez após o crescimento de uma terceira e treze após criar e reabrir a fila transitória com registo. Executar `python -B -m scripts.check_quota_installations` para confirmar também a recusa de crescimento sem alterar a fila quando só há uma unidade livre.
 
 ## Separação entre software e ciência

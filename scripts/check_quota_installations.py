@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import tempfile
 
+from .output_quota import UNIT, reserve
+
 
 def require(condition, message):
     if not condition:
@@ -65,6 +67,11 @@ def verify(root):
     def balance(used: int) -> bytes:
         return empty[:-640] + bytes([165]) * used + b"Z" * (640 - used)
 
+    # Domínio de ensaio sem outros escritores. O Rust tem saldo persistente
+    # livre, mas o Python ocupa todas as posições nativas antes da criação.
+    with reserve(512 * UNIT), reserve(128 * UNIT):
+        attempt(second, "native-full", "strict-denied", True)
+        require(ledger.read_bytes() == empty, "Recusa nativa alterou o saldo")
     attempt(first, "protected", "protected", True)
     require(ledger.read_bytes() == balance(2), "Marcador e documento sem duplicação após reabertura")
     attempt(first, "partial", "partial", True)

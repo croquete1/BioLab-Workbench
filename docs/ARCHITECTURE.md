@@ -49,6 +49,8 @@ O núcleo mantém a proibição de código Rust inseguro. A biblioteca própria 
 
 O contador local isolado permitia duplicar o orçamento. Um ficheiro de coordenação por pasta não abrange outras filas e exige reconciliar substituições e resíduos. As posições nativas dispensam um serviço, mas custam até 672 identificadores por domínio. Validar a ABI e a libertação após falha em cada plataforma. A fronteira não se estende entre espaços de nomes Linux, máquinas ou versões antigas. Antes da atualização, terminar donos antigos e reconciliar os objetos retidos. O formato persistente não muda.
 
+O publicador Python usa o mesmo domínio de 640 posições de 64 KiB do Rust. Liga diretamente às APIs nativas para manter as CLI autónomas, sem lançar um auxiliar nem instalar um serviço. Exige ensaio de compatibilidade entre linguagens. Antes da escrita confirma a alocação no descritor com FileAllocationInfo ou fallocate com KEEP_SIZE. Mede novamente após escrita, sincronização e reabertura. Confere a identidade, o número de ligações e os bytes antes de remover o temporário. A recusa pode deixar resíduos para reconciliação. As verificações por caminho pressupõem uma pasta privada estável. O saldo persistente Rust não debita destinos finais Python. Continua necessária uma fronteira física administrada que abranja todas as raízes, metadados e escritores.
+
 A reserva cobre escritores cooperantes durante a operação. O limite de armazenamento total, incluindo históricos já publicados, metadados, perfis, picos e resíduos após falha, exige ainda uma quota física do volume e isolamento de todos os escritores. A F02.3 continua aberta.
 
 ### Decisão F02.3 sobre continuidade das reservas

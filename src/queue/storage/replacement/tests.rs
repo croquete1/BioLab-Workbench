@@ -222,6 +222,16 @@ fn rechecks_temporary_capacity_before_initial_and_replacement_publication() {
     let owner = TaskWorkspace::create(&std::env::temp_dir(), "late-residue").unwrap();
     let path = owner.path().join("queue");
     let residue = owner.path().join(".biolab-history-1-a-0.tmp");
+    let python = owner.path().join(".biolab-output-other.tmp");
+    let staged = super::InitialDocument::stage(&path, b"initial").unwrap();
+    fs::write(&python, b"report").unwrap();
+    assert!(matches!(
+        staged.publish(),
+        Err(QueueError::PublicationCapacity)
+    ));
+    assert!(!path.exists());
+    assert_eq!(fs::read(&python).unwrap(), b"report");
+    fs::remove_file(python).unwrap();
     let baseline = fs::read_dir(owner.path()).unwrap().count();
     let staged = super::InitialDocument::stage(&path, b"initial").unwrap();
     fs::write(&residue, b"other").unwrap();

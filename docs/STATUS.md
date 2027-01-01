@@ -11,6 +11,8 @@ Atualizado a 2027-01-01. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ## Fase atual: F02 — Núcleo local e isolamento
 
+No [PR #621](https://github.com/croquete1/BioLab-Workbench/pull/621), em `7c603e8`, passaram os sete perfis Linux, o CI local Windows, 710 testes Rust locais Windows e a comparação NTFS e tmpfs (8/8 por sistema, origem sem autenticação). O lote seguinte estende a reserva ativa aos ficheiros explícitos do publicador Python e contabiliza resíduos nos dois sentidos com Rust. Faltam o limite físico persistente de todas as saídas, isolamento integral, revisão independente e as 20 etapas externas ao CI local. F02.3 permanece aberta, sem integração.
+
 Em `ddfa09e` passaram os sete perfis Linux, os 710 testes Rust locais Windows, a comparação NTFS e tmpfs e as validações suplementares. A [VM Windows](https://github.com/croquete1/BioLab-Workbench/runs/164631891716) recusou uma saída do supervisor em `stops.rs:75`. A anotação não inclui o código nem distingue o cenário. A causa não está confirmada. O lote seguinte separa a carga de cenários alheios no Windows e evita que a segunda decisão de paragem dependa da saída do primeiro supervisor.
 
 Em `caeddda` a comparação NTFS e tmpfs passou 8/8 por sistema. A validação suplementar revelou contenção entre quatro cenários de colisão em Windows e esgotamento da quota de recuperação nos dois sistemas. Os dois CI locais falharam em `exchange_process` por falta de capacidade. A [separação por alvo](CI.md) mantém cada cenário e os seus filhos na mesma instalação e conserva todas as identidades exigidas. Os quatro ensaios de colisão continuam a ocupar os 128 nomes reais, um ensaio de cada vez.

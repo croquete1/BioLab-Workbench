@@ -254,7 +254,9 @@ fn measure(path: &std::path::Path, own: Option<&std::ffi::OsStr>) -> std::io::Re
                 && parts.next().is_none_or(number)
                 && parts.next().is_none()
         });
-        if !queue && !(name.starts_with(".biolab-history-") && name.ends_with(".tmp")) {
+        let report = name.ends_with(".tmp")
+            && (name.starts_with(".biolab-history-") || name.starts_with(".biolab-output-"));
+        if !queue && !report {
             continue;
         }
         let info = fs::symlink_metadata(item.path())?;

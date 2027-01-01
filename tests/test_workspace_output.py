@@ -8,13 +8,131 @@ import unittest
 from unittest.mock import patch
 
 from scripts import report_audit, report_audit_contract, workspace_dossier
-from scripts import workspace_notebook, workspace_output
+from scripts import output_quota, workspace_notebook, workspace_output
 
 ROOT = Path(__file__).resolve().parents[1]
 EMPTY = b'{"schema_version":1,"records":[]}'
 
 
 class WorkspaceOutputTests(unittest.TestCase):
+    def test_output_rejects_unreserved_content_before_creating_a_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "report"
+            with patch.object(tempfile, "NamedTemporaryFile", side_effect=AssertionError):
+                with self.assertRaises(ValueError):
+                    workspace_output.publish_new(bytes(32 * 1024 * 1024 + 1), target)
+            self.assertEqual(list(target.parent.iterdir()), [])
+
+    def test_moved_directory_does_not_authorize_publication_or_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            parent, saved = root / "dest", root / "saved"
+            parent.mkdir()
+            factory = tempfile.NamedTemporaryFile
+
+            @contextmanager
+            def relocate(**kwargs):
+                with factory(**kwargs) as stream:
+                    yield stream
+                parent.rename(saved)
+                parent.mkdir()
+                (saved / Path(stream.name).name).rename(stream.name)
+
+            with patch.object(tempfile, "NamedTemporaryFile", relocate):
+                with self.assertRaises(OSError):
+                    workspace_output.publish_new(EMPTY, parent / "report")
+            self.assertFalse((parent / "report").exists())
+            remaining, = parent.iterdir()
+            self.assertEqual(remaining.read_bytes(), EMPTY)
+
+    def test_native_quota_boundaries_and_partial_claim_rollback(self):
+        for size, units in ((0, 1), (1, 1), (65536, 1), (65537, 2), (32 << 20, 512)):
+            self.assertEqual(output_quota.Reservation(size).charge, units * 65536)
+        for size in (True, -1, 1.5, (32 << 20) + 1):
+            with self.assertRaises(ValueError):
+                output_quota.Reservation(size)
+        released = []
+
+        def partial(stack, name):
+            if name.endswith(".0"):
+                stack.callback(released.append, name)
+                return True
+            return False
+
+        with patch.object(output_quota, "_linux_claim", partial), patch.object(
+                output_quota._Windows, "claim", staticmethod(partial)):
+            with self.assertRaises(OSError), output_quota.reserve(65537):
+                self.fail("Reserva parcial aceite")
+        self.assertEqual(released, ["biolab.quota.v1.publication.0"])
+
+    def test_residual_charges_and_growth_before_link(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "report"
+            residue = root / "data.tmp-42-0"
+            residue.write_bytes(b"x")
+            (root / ".biolab-history-x.tmp").write_bytes(b"")
+            (root / ".biolab-output-y.tmp").write_bytes(b"x" * 65537)
+            (root / "data.tmp-42-a").write_bytes(b"ignored")
+            with output_quota.reserve(1, root) as lease:
+                self.assertEqual(lease.previous, 4)
+            sync = workspace_output.os.fsync
+
+            def grow(fd):
+                sync(fd)
+                residue.write_bytes(b"y" * 65537)
+
+            with patch.object(workspace_output.os, "fsync", grow):
+                with self.assertRaises(OSError):
+                    workspace_output.publish_new(EMPTY, target)
+            self.assertFalse(target.exists())
+            self.assertEqual(residue.read_bytes(), b"y" * 65537)
+            self.assertEqual(len(list(root.iterdir())), 4)
+            workspace_output.publish_new(EMPTY, target)
+            self.assertEqual(target.read_bytes(), EMPTY)
+
+    def test_quota_and_allocation_failures_never_publish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "report"
+            for readings in ((0, 0), (0, 65536, 65537), (0, 65536, 65536, 65537)):
+                with self.subTest(readings=readings):
+                    with patch.object(output_quota.Reservation, '_physical_size',
+                                      side_effect=readings), self.assertRaises(OSError):
+                        workspace_output.publish_new(EMPTY, target)
+                    self.assertEqual(list(root.iterdir()), [])
+            with patch.object(output_quota, '_CAPACITY', 1):
+                with self.assertRaises(OSError):
+                    workspace_output.publish_new(b"x" * 65537, target)
+                self.assertEqual(list(root.iterdir()), [])
+            for size in (0, 65536, 65537):
+                workspace_output.publish_new(bytes(size), target)
+                self.assertEqual(target.read_bytes(), bytes(size))
+                target.unlink()
+
+    def test_excess_after_writer_close_prevents_link(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "report"
+            unit = output_quota.UNIT
+            with patch.object(output_quota.Reservation, "_physical_size",
+                              side_effect=[0, unit, unit, unit, 2 * unit]):
+                with self.assertRaises(OSError):
+                    workspace_output.publish_new(EMPTY, target)
+            self.assertEqual(list(target.parent.iterdir()), [])
+
+    def test_changed_bytes_of_original_object_are_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "report"
+            foreign = b"!" * len(EMPTY)
+            with patch.object(workspace_output, "write_complete",
+                              lambda stream, _: (stream.write(foreign), stream.flush())):
+                with self.assertRaises(OSError):
+                    workspace_output.publish_new(EMPTY, path)
+            self.assertFalse(path.exists())
+            remaining, = root.iterdir()
+            self.assertEqual(remaining.read_bytes(), foreign)
+
     def test_unknown_destination_never_prepares_a_publication(self):
         with patch.object(Path, 'lstat', side_effect=PermissionError), \
                 patch.object(workspace_output.tempfile, 'NamedTemporaryFile') as create, \
