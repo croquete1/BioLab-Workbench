@@ -61,6 +61,8 @@ fn run_child(case: &str, point: &str) -> TaskWorkspace {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", case])
         .env(MODE, point)
+        .env("RUST_TEST_NOCAPTURE", "1")
+        .stderr(Stdio::inherit())
         .current_dir(root.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null())

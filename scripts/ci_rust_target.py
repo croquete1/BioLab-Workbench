@@ -8,6 +8,18 @@ import sys
 import tempfile
 
 
+# Cada alvo tem um único registo persistente. Os cenários de morte do
+# dono não podem concorrer com escritas de cenários alheios nesse registo.
+CRASH_TARGETS = frozenset({"biolab_core", "queue", "recovery"})
+
+
+def test_args(binary, args):
+    target = binary.rsplit("-", 1)[0]
+    if sys.platform == "linux" and target in CRASH_TARGETS and not args:
+        return ["--test-threads=1"]
+    return args
+
+
 def run(binary, args):
     source = Path(binary).absolute()
     name = re.fullmatch(r"[a-zA-Z0-9_]+-([0-9a-f]{16})(?:\.exe)?", source.name)
@@ -22,7 +34,7 @@ def run(binary, args):
     with tempfile.TemporaryDirectory(dir=source.parent, prefix="ci-") as home:
         target = Path(home) / source.name
         shutil.copy(source, target)
-        result = subprocess.run([str(target), *args], check=False)
+        result = subprocess.run([str(target), *test_args(source.name, args)], check=False)
         return result.returncode if result.returncode >= 0 else 128 - result.returncode
 
 

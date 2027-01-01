@@ -100,6 +100,10 @@ Para validar a cobertura, disponibilizar os dois CPython exatos em cada executor
 
 ## Instalações dos testes Rust
 
+Em Linux, a invocação sem argumentos de libtest para `biolab_core`, `queue` e `recovery` executa os casos independentes em série dentro de cada instalação. Os ensaios de queda lançam filhos no mesmo registo de quota. A carga dos restantes casos pode interferir na preparação antes da saída deliberada. Mantêm-se o mesmo saldo entre casos, os limites de tempo, os processos e as disputas explícitas de cada teste, os 16 alvos e as identidades obrigatórias. Os outros alvos e o Windows conservam o escalonamento normal. Argumentos explícitos permitem a prova adicional em paralelo. Não repetir automaticamente uma falha.
+
+Consultar também `output.text` e as anotações do Check Run por SHA, mesmo quando o estado do commit não tem URL de registo.
+
 Quando Cargo termina com erro, o controlador acrescenta ao fim do registo o código de saída e a versão pedida da matriz (`local` se não estiver identificada). Só inclui o primeiro teste falhado reconhecido na referência do alvo e do sistema. Uma interrupção antes do relatório pode ficar sem teste identificado. Conservar o registo completo do executor por SHA, incluindo compilação e limites do ambiente. O resumo não altera o resultado nem substitui essa prova.
 
 O comando `python -B -m scripts.run_ci_rust --toolchain 1.89.0` usa o mesmo [executor](../scripts/ci_rust_target.py) para as três versões da matriz. O Cargo continua a descobrir, compilar e executar todos os alvos. A configuração vale apenas para esta invocação. Cada binário de teste é copiado para uma pasta exclusiva junto do artefacto original. Os filhos lançados pelo próprio binário voltam a usar essa cópia, incluindo após a morte do dono. Os argumentos, o diretório corrente, os canais de saída e os erros chegam ao mesmo validador.

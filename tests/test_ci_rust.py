@@ -145,6 +145,16 @@ class RustCITests(unittest.TestCase):
     def test_cargo_command_and_failure_propagation(self):
         import tomllib
         from scripts import ci_rust_target
+        with patch.object(ci_rust_target.sys, "platform", "linux"):
+            for name in ("biolab_core", "queue", "recovery"):
+                binary = f"{name}-0123456789abcdef"
+                self.assertEqual(ci_rust_target.test_args(binary, []), ["--test-threads=1"])
+                explicit = ["--test-threads=8"]
+                self.assertEqual(ci_rust_target.test_args(binary, explicit), explicit)
+            for name in ("queue_cli", "exchange_process", "scratch_limit", "workspace"):
+                self.assertEqual(ci_rust_target.test_args(f"{name}-0123456789abcdef", []), [])
+        with patch.object(ci_rust_target.sys, "platform", "win32"):
+            self.assertEqual(ci_rust_target.test_args("queue-0123456789abcdef.exe", []), [])
         runner = tomllib.loads(ci.target_runner())['target']['cfg(all())']['runner']
         self.assertEqual(runner, [sys.executable, '-I', '-S', '-B',
                                   str(Path(ci_rust_target.__file__).resolve())])

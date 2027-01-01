@@ -1561,7 +1561,8 @@ fn force_owner_loss(guarded: bool, hold_worker: bool) -> Dir {
         .args(["--ignored", "--exact", "queue_kill_child"])
         // Só o dono mantém o extremo de escrita do canal de vida.
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
+        .env("RUST_TEST_NOCAPTURE", "1")
+        .stderr(std::process::Stdio::inherit())
         .spawn()
         .unwrap();
     // O teste conserva os dois handles para poder recolher ambos mesmo em falha.
@@ -1574,7 +1575,8 @@ fn force_owner_loss(guarded: bool, hold_worker: bool) -> Dir {
         .args(["--ignored", "--exact", "queue_kill_child"])
         .stdin(child.stdout.take().unwrap())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .env("RUST_TEST_NOCAPTURE", "1")
+        .stderr(std::process::Stdio::inherit())
         .spawn()
         .unwrap_or_else(|error| {
             let _ = child.kill();
