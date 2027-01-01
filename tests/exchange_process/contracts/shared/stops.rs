@@ -70,9 +70,15 @@ impl<'a> Partial<'a> {
         }
     }
 
+    #[track_caller]
     fn send(self, decision: RecoveryPlan, reverse: bool) -> (StoppingDelivery<'a>, DeliveryResult) {
         let (stopping, exit, result) = self.stop(decision, reverse);
-        assert_eq!(exit.code(), Some(if reverse { 0 } else { 25 }));
+        let expected = if reverse { 0 } else { 25 };
+        let observed = exit.code();
+        assert!(
+            observed == Some(expected),
+            "saída do supervisor: esperada={expected} observada={observed:?}"
+        );
         (stopping, result.unwrap())
     }
 
@@ -303,8 +309,14 @@ fn identical_exit_codes_from_two_live_supervisors_are_not_exchangeable() {
     let (mut first, mut second) = (launch(&a), launch(&b));
     let ([x, y], deadline) = Partial::pair((&a, &mut first), (&b, &mut second));
     let before = (a.pair(), b.pair());
-    let (left, p) = x.send(plan(&a, &selection(2, 1)), false);
-    let (right, q) = y.send(plan(&b, &selection(2, 1)), false);
+    // Ambos já estão armados. Não condicionar o segundo sinal à saída do primeiro.
+    let one = plan(&a, &selection(2, 1));
+    let two = plan(&b, &selection(2, 1));
+    let ((left, p), (right, q)) = std::thread::scope(|scope| {
+        let pending = scope.spawn(|| x.send(one, false));
+        let other = y.send(two, false);
+        (pending.join().unwrap(), other)
+    });
     for failure in [left.record(q, EMPTY), right.record(p, EMPTY)] {
         let observed = failure.map_err(|rejected| {
             assert_eq!(rejected.stage, RecoveryStage::Preparation);

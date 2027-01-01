@@ -173,6 +173,10 @@ class RustCITests(unittest.TestCase):
                 self.assertEqual(ci_rust_target.test_args(f"{name}-0123456789abcdef", []), [])
         with patch.object(ci_rust_target.sys, "platform", "win32"):
             self.assertEqual(ci_rust_target.test_args("queue-0123456789abcdef.exe", []), [])
+            binary = "exchange_disposable-0123456789abcdef.exe"
+            self.assertEqual(ci_rust_target.test_args(binary, []), ["--test-threads=1"])
+            self.assertEqual(ci_rust_target.test_args(binary, explicit), explicit)
+            self.assertEqual(ci_rust_target.test_args("exchange_process-0123456789abcdef.exe", []), [])
         runner = tomllib.loads(ci.target_runner())['target']['cfg(all())']['runner']
         self.assertEqual(runner, [sys.executable, '-I', '-S', '-B',
                                   str(Path(ci_rust_target.__file__).resolve())])

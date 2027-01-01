@@ -15,7 +15,11 @@ CRASH_TARGETS = frozenset({"biolab_core", "queue", "recovery", "recovery_scratch
 
 def test_args(binary, args):
     target = binary.rsplit("-", 1)[0]
-    if sys.platform == "linux" and target in CRASH_TARGETS and not args:
+    if args:
+        return args
+    if sys.platform == "win32" and target == "exchange_disposable":
+        return ["--test-threads=1"]
+    if sys.platform == "linux" and target in CRASH_TARGETS:
         return ["--test-threads=1"]
     return args
 
