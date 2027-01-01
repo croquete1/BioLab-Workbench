@@ -172,6 +172,17 @@ fn a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection()
         Ok(file)
     }
     let home = TaskWorkspace::create(&std::env::temp_dir(), "uncertain").unwrap();
+    let probe = home.path().join("probe");
+    let mut lease = crate::queue::publication_budget::reserve(1).unwrap();
+    let rejected = super::acquire(&probe, create_exclusive, |_| false, &mut lease);
+    assert!(matches!(rejected, Err(QueueError::BindingMismatch)));
+    assert!(!lease.removal_pending());
+    assert!(!name(&probe, 0).exists());
+    let uncertain = super::acquire(&probe, changed, |_| false, &mut lease);
+    assert!(matches!(uncertain, Err(QueueError::FileTooLarge)));
+    assert_eq!(fs::read(name(&probe, 0)).unwrap(), b"foreign");
+    assert!(lease.removal_pending());
+    drop(lease);
     let path = home.path().join("queue");
     fs::write(&path, "original").unwrap();
     let mut calls = 0;

@@ -63,6 +63,11 @@ fn acquire(pool: &Mutex<usize>, bound: usize) -> Option<Reservation<'_>> {
 }
 
 impl Reservation<'_> {
+    #[cfg(test)]
+    pub(super) fn removal_pending(&self) -> bool {
+        self.pending
+    }
+
     pub(crate) fn track_private(&mut self) {
         self.pending = true;
     }

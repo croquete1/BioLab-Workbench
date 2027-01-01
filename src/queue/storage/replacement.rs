@@ -64,6 +64,7 @@ fn acquire(
     path: &Path,
     create: fn(&Path) -> io::Result<File>,
     mut available: impl FnMut(FileId) -> bool,
+    reservation: &mut crate::queue::publication_budget::Reservation<'_>,
 ) -> Result<(PathBuf, FileId, File), QueueError> {
     path.file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho sem nome"))?;
@@ -84,6 +85,8 @@ fn acquire(
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error.into()),
         };
+        // A criação já consumiu a reserva, mesmo se a identidade falhar.
+        reservation.track_private();
         let id = identity(&file)?;
         if available(id) {
             return Ok((temporary, id, file));
@@ -94,6 +97,7 @@ fn acquire(
         reserved.push(verified_file(&temporary, id, &[], 0)?);
         drop(file);
         remove_original(&temporary, id, &[])?;
+        reservation.confirm_removed();
     }
     if !reserved.is_empty() {
         return Err(QueueError::BindingMismatch);
@@ -119,8 +123,7 @@ fn stage<'a>(
         .map_err(|_| QueueError::PublicationCapacity)?;
     let mut reservation = crate::queue::publication_budget::reserve(bytes.len())
         .ok_or(QueueError::PublicationCapacity)?;
-    let (temporary, id, file) = acquire(path, create, available)?;
-    reservation.track_private();
+    let (temporary, id, file) = acquire(path, create, available, &mut reservation)?;
     let reference =
         ObjectReference::file(&temporary, id).map_err(|_| QueueError::DocumentChanged)?;
     let mut candidate = Candidate {
