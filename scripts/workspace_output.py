@@ -7,9 +7,11 @@ import sys
 
 if __package__:
     from .output_quota import reserve
+    from .output_ledger import binding
     from .cli_exit import report_error, write_complete, write_output
 else:
     from output_quota import reserve
+    from output_ledger import binding
     from cli_exit import report_error, write_complete, write_output
 
 
@@ -73,6 +75,7 @@ def publish_new(payload, destination):
             or _reserved(destination)):
         raise ValueError('Destino inválido.')
     destination = destination.absolute()
+    domain = binding(destination)
     for ancestor in reversed(destination.parent.parents):
         _directory(ancestor)
     parent = _directory(destination.parent)
@@ -89,7 +92,8 @@ def publish_new(payload, destination):
     if type(payload) is not bytes:
         raise ValueError("Conteúdo de publicação inválido.")
     with reserve(len(payload), destination.parent) as reservation:
-        _publish_reserved(payload, destination, parent, reservation)
+        count = domain.debit(reservation.charge) if domain else 0
+        _publish_reserved(payload, destination, parent, reservation, domain, count)
 
 
 def _directory(path, expected=None):
@@ -101,7 +105,7 @@ def _directory(path, expected=None):
     return info
 
 
-def _publish_reserved(payload, destination, parent, reservation):
+def _publish_reserved(payload, destination, parent, reservation, domain, count):
     _directory(destination.parent, parent)
     temporary = None
     linked = False
@@ -128,6 +132,12 @@ def _publish_reserved(payload, destination, parent, reservation):
         _directory(destination.parent, parent)
         _owned_content(temporary, original, 1, payload, reservation=reservation)
         _directory(destination.parent, parent)
+        if domain:
+            domain.confirm(count)
+            if binding(destination) != domain:
+                raise OSError("Perfil de publicação alterado.")
+            _directory(destination.parent, parent)
+            _check_file(temporary, original, 1, len(payload))
         os.link(temporary, destination)
         _directory(destination.parent, parent)
         _check_file(destination, original, 2, len(payload))

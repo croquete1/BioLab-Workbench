@@ -1,0 +1,199 @@
+"""Débito durável compatível com o registo Rust, em instalação protegida."""
+from contextlib import contextmanager
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+from threading import Lock
+import stat
+import sys
+from typing import Iterator
+
+if __package__:
+    from .output_quota import UNIT, _CAPACITY, _temporary
+else:
+    from output_quota import UNIT, _CAPACITY, _temporary
+
+_PROFILE = Path(__file__).absolute().with_name("output_profile.json")
+_MAX_PROFILE = 16384
+_PROFILE_LOCK = Lock()
+_pinned: bytes | None = None
+_FREE = b"Z"
+_USED = b"\xa5"
+
+
+def _require(valid: bool) -> None:
+    if not valid:
+        raise OSError("Domínio de publicação não confirmado.")
+
+
+def _identity(info: os.stat_result) -> tuple[int, int]:
+    _require(bool(info.st_ino))
+    return info.st_dev, info.st_ino
+
+
+def _check(info: os.stat_result, folder: bool = False) -> None:
+    _require(not (getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT))
+    if folder:
+        _require(stat.S_ISDIR(info.st_mode))
+    else:
+        _require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+
+
+def _folder(path: Path) -> os.stat_result:
+    _require(path.is_absolute() and ".." not in path.parts)
+    if os.name == "nt":
+        _require(len(path.drive) == 2 and path.drive[1] == ":")
+    for ancestor in reversed(path.parents):
+        _check(ancestor.lstat(), True)
+    info = path.lstat()
+    _check(info, True)
+    return info
+
+
+def _header_id(info: os.stat_result) -> str:
+    # Rust usa o número de série de 32 bits de GetFileInformationByHandle.
+    dev, ino = _identity(info)
+    if os.name == "nt":
+        dev &= 0xffffffff
+    _require(0 <= dev < 1 << 64 and 0 < ino < 1 << 64)
+    return f"{dev:016x} {ino:016x}"
+
+
+@dataclass(frozen=True)
+class Installation:
+    ledger: Path
+    root: Path
+
+    def snapshot(self) -> tuple[bytes, bytes]:
+        _require(self.ledger.name == "biolab-quota-v1.blq")
+        parent = _folder(self.ledger.parent)
+        root = _folder(self.root)
+        file = self.ledger.lstat()
+        _check(file)
+        _require(parent.st_dev == root.st_dev == file.st_dev)
+        _require(not os.path.samestat(parent, root))
+        _require(self.root not in self.ledger.parents and self.root not in _PROFILE.parents)
+        if os.name != "nt":
+            _require(not (parent.st_mode | root.st_mode) & 0o022)
+        if os.name != "nt":
+            _require(not file.st_mode & 0o077)
+        header = f"biolab-quota-v1 {_header_id(parent)} {_header_id(file)}\n".encode("ascii")
+        binding = ["quota-v1", str(self.ledger), str(self.root),
+                   _identity(parent), _identity(file), _identity(root)]
+        profile = json.dumps(binding, separators=(",", ":")).encode("ascii")
+        _require(len(profile) <= _MAX_PROFILE)
+        return profile, header
+
+    @contextmanager
+    def locked(self, profile: bytes) -> Iterator[tuple[int, bytes, int]]:
+        expected, header = self.snapshot()
+        _require(profile == expected)
+        flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
+        if sys.platform == "linux":
+            flags |= os.O_NOFOLLOW | os.O_NONBLOCK
+        else:
+            _require(sys.platform == "win32")
+        fd = os.open(self.ledger, flags)
+        try:
+            # Exclusão não bloqueante. O fecho liberta também após falha.
+            if sys.platform == "win32":
+                import msvcrt
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, len(header) + _CAPACITY)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            used = self.read(fd, profile, header)
+            yield fd, header, used
+        finally:
+            os.close(fd)
+
+    def read(self, fd: int, profile: bytes, header: bytes) -> int:
+        _require(self.snapshot() == (profile, header))
+        info = os.fstat(fd)
+        _check(info)
+        _require(os.path.samestat(info, self.ledger.lstat()) and not os.get_inheritable(fd))
+        _require(info.st_size == len(header) + _CAPACITY)
+        os.lseek(fd, 0, os.SEEK_SET)
+        raw = os.read(fd, info.st_size + 1)
+        cells = raw[len(header):]
+        used = len(cells) - len(cells.lstrip(_USED))
+        _require(used <= _CAPACITY and raw == header + _USED * used + _FREE * (_CAPACITY - used))
+        return used
+
+
+def prepare_profile(ledger: Path, root: Path) -> bytes:
+    installation = Installation(ledger, root)
+    profile, _ = installation.snapshot()
+    with installation.locked(profile):
+        return profile
+
+
+@dataclass(frozen=True)
+class Binding:
+    installation: Installation
+    profile: bytes
+
+    def debit(self, charge: int) -> int:
+        _require(charge > 0 and charge % UNIT == 0)
+        count = charge // UNIT
+        with self.installation.locked(self.profile) as (fd, header, used):
+            _require(used + count <= _CAPACITY)
+            os.lseek(fd, len(header) + used, os.SEEK_SET)
+            # Sem estorno automático, mesmo se a publicação for interrompida.
+            _require(os.write(fd, _USED * count) == count)
+            os.fsync(fd)
+            _require(self.installation.read(fd, self.profile, header) == used + count)
+        return count
+
+    def confirm(self, count: int) -> None:
+        with self.installation.locked(self.profile) as (_, _, used):
+            _require(used >= count)
+
+
+def _load_profile() -> bytes:
+    global _pinned
+    info = _PROFILE.lstat()
+    _check(info)
+    _require(info.st_size <= _MAX_PROFILE)
+    with _PROFILE.open("rb") as stream:
+        _require(os.path.samestat(info, os.fstat(stream.fileno())))
+        raw = stream.read(_MAX_PROFILE + 1)
+    _require(len(raw) == info.st_size and os.path.samestat(info, _PROFILE.lstat()))
+    profile = raw.removesuffix(b"\n").removesuffix(b"\r")
+    with _PROFILE_LOCK:
+        if _pinned is None:
+            _pinned = profile
+        _require(_pinned == profile)
+    return profile
+
+
+def binding(destination: Path) -> Binding | None:
+    profile = _load_profile()
+    if profile == b'"development-v1"':
+        return None
+    try:
+        data = json.loads(profile)
+    except RecursionError as exc:
+        raise ValueError("Perfil inválido.") from exc
+    _require(type(data) is list and len(data) == 6 and data[0] == "quota-v1"
+             and type(data[1]) is str and data[2] == str(destination.parent))
+    _require(destination.name not in ("", ".", ".."))
+    name = destination.name.lower()
+    _require(not name.startswith(".biolab-") and name != "biolab-quota-v1.blq"
+             and not _temporary(name))
+    installation = Installation(Path(data[1]), destination.parent)
+    _require(installation.snapshot()[0] == profile)
+    return Binding(installation, profile)
+
+
+if __name__ == "__main__":
+    try:
+        _require(len(sys.argv) == 3)
+        if __package__:
+            from .cli_exit import write_complete
+        else:
+            from cli_exit import write_complete
+        write_complete(sys.stdout.buffer, prepare_profile(Path(sys.argv[1]), Path(sys.argv[2])) + b"\n")
+    except (OSError, ValueError):
+        sys.exit("Não foi possível preparar o perfil.")

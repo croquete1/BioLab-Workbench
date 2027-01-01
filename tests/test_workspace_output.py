@@ -1,6 +1,7 @@
 """Provas de publicação exclusiva, sem alterar os documentos originais."""
 from contextlib import contextmanager
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -8,10 +9,106 @@ import unittest
 from unittest.mock import patch
 
 from scripts import report_audit, report_audit_contract, workspace_dossier
-from scripts import output_quota, workspace_notebook, workspace_output
+from scripts import output_ledger, output_quota, workspace_notebook, workspace_output
 
 ROOT = Path(__file__).resolve().parents[1]
 EMPTY = b'{"schema_version":1,"records":[]}'
+
+
+class InstalledOutputTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name).resolve()
+        self.root = base / "reports"
+        self.root.mkdir(mode=0o700)
+        self.target = self.root / "example"
+        self.profile = base / "output_profile.json"
+        self.ledger = base / "biolab-quota-v1.blq"
+        self.ledger.touch(mode=0o600)
+        self.domain = output_ledger.Installation(self.ledger, self.root)
+        _, header = self.domain.snapshot()
+        self.initial = header + b"Z" * 640
+        self.ledger.write_bytes(self.initial)
+        self.profile.write_bytes(output_ledger.prepare_profile(self.ledger, self.root))
+        pin = patch.object(output_ledger, "_pinned", None)
+        pin.start()
+        self.addCleanup(pin.stop)
+        scope = patch.object(output_ledger, "_PROFILE", self.profile)
+        scope.start()
+        self.addCleanup(scope.stop)
+
+    def test_domain_restricts_directory_and_names_before_reservation(self):
+        for target in (self.root.parent / "report", self.root / ".biolab-output-a.tmp",
+                       self.root / "biolab-quota-v1.blq", self.root / "file.tmp-42"):
+            with self.assertRaises(OSError):
+                workspace_output.publish_new(EMPTY, target)
+        moved = self.root.with_name("prior")
+        self.root.rename(moved)
+        self.root.mkdir(mode=0o700)
+        with self.assertRaises(OSError):
+            workspace_output.publish_new(EMPTY, self.target)
+        self.assertEqual(self.ledger.read_bytes(), self.initial)
+        self.assertFalse(self.target.exists())
+
+    def test_profile_cannot_change_to_development_after_first_debit(self):
+        workspace_output.publish_new(EMPTY, self.target)
+        before = self.ledger.read_bytes()
+        self.profile.write_bytes(b'"development-v1"')
+        with self.assertRaises(OSError):
+            workspace_output.publish_new(EMPTY, self.root / "next")
+        self.assertEqual(self.ledger.read_bytes(), before)
+        self.assertEqual(list(self.root.iterdir()), [self.target])
+
+    def test_missing_invalid_profile_never_falls_back(self):
+        self.profile.unlink()
+        with self.assertRaises(OSError):
+            workspace_output.publish_new(EMPTY, self.target)
+        for raw in (b"", b"null", b'["quota-v1"]', b"[" * 17000):
+            output_ledger._pinned = None
+            self.profile.write_bytes(raw)
+            with self.assertRaises((OSError, ValueError)):
+                workspace_output.publish_new(EMPTY, self.target)
+        self.assertEqual(self.ledger.read_bytes(), self.initial)
+        self.assertFalse(self.target.exists())
+
+    def test_corrupt_missing_or_replaced_balance_refused_before_staging(self):
+        with patch.object(tempfile, "NamedTemporaryFile", side_effect=AssertionError):
+            for raw in (self.initial[:-1], self.initial + b"Z", b"x" + self.initial[1:],
+                        self.initial[:-1] + b"\xa5", self.initial[:-1] + b"\x00"):
+                self.ledger.write_bytes(raw)
+                with self.assertRaises(OSError):
+                    workspace_output.publish_new(EMPTY, self.target)
+                self.assertEqual(self.ledger.read_bytes(), raw)
+            self.ledger.rename(self.ledger.with_name("old"))
+            with self.assertRaises(OSError):
+                workspace_output.publish_new(EMPTY, self.target)
+            self.ledger.touch(mode=0o600)
+            self.ledger.write_bytes(self.initial)
+            with self.assertRaises(OSError):
+                workspace_output.publish_new(EMPTY, self.target)
+        self.assertFalse(self.target.exists())
+
+    def test_debit_sync_failure_cannot_create_output_or_issue_credit(self):
+        with patch.object(os, "fsync", side_effect=OSError), patch.object(
+                tempfile, "NamedTemporaryFile", side_effect=AssertionError):
+            with self.assertRaises(OSError):
+                workspace_output.publish_new(EMPTY, self.target)
+        self.assertEqual(self.ledger.read_bytes(), self.initial[:-640] + b"\xa5" + b"Z" * 639)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_loss_of_domain_before_link_blocks_publication(self):
+        original = workspace_output.write_complete
+
+        def change(stream, data):
+            original(stream, data)
+            self.profile.unlink()
+
+        with patch.object(workspace_output, "write_complete", change):
+            with self.assertRaises(OSError):
+                workspace_output.publish_new(EMPTY, self.target)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(self.ledger.read_bytes(), self.initial[:-640] + b"\xa5" + b"Z" * 639)
 
 
 class WorkspaceOutputTests(unittest.TestCase):
