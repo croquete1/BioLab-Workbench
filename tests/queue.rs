@@ -337,6 +337,7 @@ fn invalid_cancel_batch_preserves_every_job() {
 
 #[test]
 fn abrupt_owner_exit_recovers_without_removing_sidecar() {
+    check_quota_after_exit();
     let dir = Dir::new();
     // O filho termina sem Drop; a sua saída não pertence ao relatório exterior.
     let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -371,11 +372,72 @@ fn abrupt_owner_exit_recovers_without_removing_sidecar() {
     assert_eq!(reopened.get(2).unwrap().state, State::Interrupted);
 }
 
+fn check_quota_after_exit() {
+    let dir = Dir::new();
+    let ledger = dir.0.join("biolab-quota-v1.blq");
+    let cli = env!("CARGO_BIN_EXE_biolab-core");
+    let init = || {
+        std::process::Command::new(cli)
+            .arg("init-quota-ledger")
+            .arg(&ledger)
+            .output()
+            .unwrap()
+    };
+    assert!(init().status.success());
+    assert!(!init().status.success());
+    let original = fs::read(&ledger).unwrap();
+    let mut expected = original.clone();
+    let offset = expected.len() - 640;
+    expected[offset..offset + 2].fill(0xa5);
+    for mode in ["partial", "restart"] {
+        let folder = dir.0.join(mode);
+        fs::create_dir(&folder).unwrap();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .current_dir(folder)
+            .env("BIOLAB_QUEUE_ABRUPT_TEST_CHILD", mode)
+            .args(["--ignored", "--exact", "abrupt_queue_child"])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(37), "{result:?}");
+        assert_eq!(fs::read(&ledger).unwrap(), expected);
+    }
+}
+
+fn quota_child(partial: bool) -> ! {
+    let folder = std::env::current_dir().unwrap();
+    let ledger = folder.parent().unwrap().join("biolab-quota-v1.blq");
+    biolab_core::queue::use_quota_ledger(&ledger).unwrap();
+    let mut queue = Queue::open(&folder.join("queue.tsv")).unwrap();
+    queue.submit("probe", "worker").unwrap();
+    if partial {
+        let root = folder.join("areas");
+        fs::create_dir(&root).unwrap();
+        let plan = OutputPlan::new(
+            &["data"],
+            Quota {
+                max_files: 1,
+                max_total_bytes: 65537,
+                max_entries: 4,
+            },
+        )
+        .unwrap();
+        let job = queue.get(1).unwrap().clone();
+        let mut owner = queue.start_custodied(&job, &root, plan).unwrap();
+        let mut write = owner.begin_output(&queue, "data", 65537).unwrap();
+        write.append(&queue, b"x").unwrap();
+        std::process::exit(37);
+    }
+    std::process::exit(37);
+}
+
 #[test]
 #[ignore = "executado em subprocesso pelo teste de saída abrupta"]
 fn abrupt_queue_child() {
-    if std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() != Ok("1") {
-        return;
+    match std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() {
+        Ok("partial") => quota_child(true),
+        Ok("restart") => quota_child(false),
+        Ok("1") => (),
+        _ => return,
     }
     let mut queue = Queue::open(std::path::Path::new("queue.tsv")).unwrap();
     queue

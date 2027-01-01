@@ -50,3 +50,9 @@ O núcleo mantém a proibição de código Rust inseguro. A biblioteca própria 
 O contador local isolado permitia duplicar o orçamento. Um ficheiro de coordenação por pasta não abrange outras filas e exige reconciliar substituições e resíduos. As posições nativas dispensam um serviço, mas custam até 672 identificadores por domínio. Validar a ABI e a libertação após falha em cada plataforma. A fronteira não se estende entre espaços de nomes Linux, máquinas ou versões antigas. Antes da atualização, terminar donos antigos e reconciliar os objetos retidos. O formato persistente não muda.
 
 A reserva cobre escritores cooperantes durante a operação. O limite de armazenamento total, incluindo históricos já publicados, metadados, perfis, picos e resíduos após falha, exige ainda uma quota física do volume e isolamento de todos os escritores. A F02.3 continua aberta.
+
+### Decisão F02.3 sobre continuidade das reservas
+
+Usar um [registo fixo por domínio](QUEUE.md#reservas-persistentes-entre-pastas) quando o operador fornecer a pasta de estado protegida. A enumeração isolada perde as pastas desconhecidas. Uma lista persistente de caminhos permitiria dirigir leituras para locais externos. O registo guarda apenas a versão, identidades da pasta e do ficheiro, e 640 células de 64 KiB de capacidade cada. As células ocupadas formam um prefixo. O processo reconstitui o débito nativo antes de aceitar novas reservas. Leituras divergentes ou falhas de sincronização bloqueiam alterações. A exclusão durante a sessão sacrifica concorrência e evita a atribuição de créditos de outro dono. Sem novos serviços ou dependências.
+
+Verificar concorrência, cópia, formato inválido, saída abrupta a meio de uma escrita e reinício noutra pasta. O teste usa uma fila sintética. A manutenção exige reconciliação externa das dívidas antigas. Falta impor uma raiz comum a todos os escritores e provar o confinamento e a quota do volume em ambos os sistemas.

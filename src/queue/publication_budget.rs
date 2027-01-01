@@ -1,6 +1,7 @@
 //! Reserva conjunta dos documentos privados em vias de publicação.
 use super::{history::MAX_HISTORY_BYTES, MAX_TRACKED_BYTES};
 use std::sync::Mutex;
+pub(super) mod ledger;
 
 // Um histórico e dois documentos completos. Cada candidato, mesmo vazio,
 // ocupa pelo menos uma unidade. A unidade não mede os blocos do volume.
@@ -15,6 +16,7 @@ pub(crate) struct Reservation<'a> {
     pool: &'a Mutex<usize>,
     charge: usize,
     pending: bool,
+    registered: bool,
     leases: Vec<biolab_native_quota::Lease>,
     pub(super) bound: usize,
 }
@@ -24,7 +26,12 @@ pub(crate) fn reserve(bytes: usize) -> Option<Reservation<'static>> {
     if bytes > MAX_HISTORY_BYTES {
         return None;
     }
-    claim(bytes)
+    let mut entry = claim(bytes)?;
+    if !ledger::change(entry.charge, true) {
+        return None;
+    }
+    entry.registered = true;
+    Some(entry)
 }
 
 fn claim(bytes: usize) -> Option<Reservation<'static>> {
@@ -46,6 +53,7 @@ fn acquire(pool: &Mutex<usize>, bound: usize) -> Option<Reservation<'_>> {
         charge,
         leases: Vec::new(),
         pending: false,
+        registered: false,
         bound,
     })
 }
@@ -113,7 +121,7 @@ impl Reservation<'_> {
 
 impl Drop for Reservation<'_> {
     fn drop(&mut self) {
-        if self.pending {
+        if self.pending || (self.registered && !ledger::change(self.charge, false)) {
             RESIDUES
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -133,6 +141,9 @@ pub(crate) fn retained_units() -> usize {
 
 #[cfg(test)]
 pub(super) fn check_contention() {
+    let home = crate::workspace::TaskWorkspace::create(&std::env::temp_dir(), "ledger").unwrap();
+    ledger::check_restart(home.path());
+    home.finish().unwrap();
     let pool = Mutex::new(0);
     assert!(acquire(&pool, usize::MAX).is_none());
     let history = acquire(&pool, MAX_HISTORY_BYTES).unwrap();

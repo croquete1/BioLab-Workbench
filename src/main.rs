@@ -559,6 +559,31 @@ fn run(
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).peekable();
+    if let Some(mode) = args.next_if(|a| a == "init-quota-ledger" || a == "--quota-ledger") {
+        let create = mode == "init-quota-ledger";
+        let Some(path) = args.next() else {
+            return ExitCode::from(2);
+        };
+        if (create && args.peek().is_some()) || (!create && args.peek().is_none()) {
+            return ExitCode::from(2);
+        }
+        let path = std::path::Path::new(&path);
+        let result = if create {
+            queue::init_quota_ledger(path)
+        } else {
+            queue::use_quota_ledger(path)
+        };
+        if result.is_err() {
+            let _ = write_diagnostic(
+                &mut io::stderr().lock(),
+                "registo de quota indisponível, inválido ou ocupado",
+            );
+            return ExitCode::FAILURE;
+        }
+        if create {
+            return ExitCode::SUCCESS;
+        }
+    }
     if let Some(command) = args.next_if(|arg| arg == "record-recovery" || arg == "recover-scratch")
     {
         let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();

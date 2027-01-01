@@ -10,6 +10,7 @@ mod diff;
 pub mod fixture;
 pub mod history;
 pub(crate) mod publication_budget;
+pub use publication_budget::ledger::{init_quota_ledger, use_quota_ledger};
 mod review;
 pub mod scratch;
 mod storage;
