@@ -81,7 +81,7 @@ class RustCITests(unittest.TestCase):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
                 self.assertEqual(len(totals), 16)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (168 if platform == 'linux' else 170) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (169 if platform == 'linux' else 171) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 63 if platform == 'linux' else 61)
                 self.assertEqual(totals['tests/exchange_process.rs'][0], 133)
@@ -208,7 +208,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 712), ('win32', 709)):
+        for platform, expected in (('linux', 713), ('win32', 710)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)

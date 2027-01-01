@@ -18,12 +18,25 @@ struct Candidate<'a> {
     _folder: ObjectReference,
     _file: ObjectReference,
     reservation: crate::queue::publication_budget::Reservation<'static>,
-    _previous: Option<crate::queue::publication_budget::Reservation<'static>>,
+    previous: Option<crate::queue::publication_budget::Reservation<'static>>,
     // Só se pode remover o prefixo efetivamente escrito no objeto original.
     expected: Option<&'a [u8]>,
 }
 
 impl Candidate<'_> {
+    // Durante a preparação conjunta o registo também tem um nome privado.
+    // Medir no instante de publicar cada documento, após verificar o próprio.
+    fn check_capacity(&self) -> Result<(), QueueError> {
+        if !crate::queue::publication_budget::still_covered(
+            &self.path,
+            self.path.file_name(),
+            self.previous.as_ref(),
+        ) {
+            return Err(QueueError::PublicationCapacity);
+        }
+        Ok(())
+    }
+
     fn check_parent(&self) -> Result<(), QueueError> {
         if parent_id(&self.path)? != self.parent {
             return Err(QueueError::DocumentChanged);
@@ -117,7 +130,7 @@ fn stage<'a>(
         _folder: retained,
         _file: reference,
         reservation,
-        _previous: previous,
+        previous,
         expected: Some(&[]),
     };
     // O escritor exclusivo fecha antes da tentativa de remover um prefixo.
@@ -173,6 +186,7 @@ pub(super) fn replace_available(
     if !candidate.reservation.permits(&original, bytes.len())? {
         return Err(QueueError::PublicationCapacity);
     }
+    candidate.check_capacity()?;
     drop(writer);
     fs::rename(&candidate.path, path)?;
     candidate.reservation.confirm_removed();

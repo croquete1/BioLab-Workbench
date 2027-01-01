@@ -60,6 +60,7 @@ impl<'a> InitialDocument<'a> {
         let mut original = self.check()?;
         // rename pode substituir um destino criado após a última verificação.
         // A ligação exclusiva só torna visíveis os bytes já sincronizados.
+        self.candidate.check_capacity()?;
         fs::hard_link(&self.candidate.path, self.path)?;
         self.candidate.expected = None;
         self.unlink_private_name(&mut original).map_err(uncertain)?;

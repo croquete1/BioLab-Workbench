@@ -200,3 +200,35 @@ fn a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection()
     crate::queue::history::Destination::check_discard(home.path());
     assert_eq!(fs::read(path).unwrap(), b"original");
 }
+
+#[test]
+fn rechecks_temporary_capacity_before_initial_and_replacement_publication() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "late-residue").unwrap();
+    let path = owner.path().join("queue");
+    let residue = owner.path().join(".biolab-history-1-a-0.tmp");
+    let baseline = fs::read_dir(owner.path()).unwrap().count();
+    let staged = super::InitialDocument::stage(&path, b"initial").unwrap();
+    fs::write(&residue, b"other").unwrap();
+    assert!(matches!(
+        staged.publish(),
+        Err(QueueError::PublicationCapacity)
+    ));
+    assert!(!path.exists());
+    assert_eq!(fs::read(&residue).unwrap(), b"other");
+    assert_eq!(fs::read_dir(owner.path()).unwrap().count(), baseline + 1);
+
+    fs::write(&path, b"original").unwrap();
+    let grown = vec![1u8; 65537];
+    let result = super::replace_file(&path, "next", create_exclusive, |_| {
+        fs::write(&residue, &grown)?;
+        Ok(())
+    });
+    assert!(matches!(result, Err(QueueError::PublicationCapacity)));
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+    assert_eq!(fs::read(&residue).unwrap(), grown);
+    assert_eq!(fs::read_dir(owner.path()).unwrap().count(), baseline + 2);
+
+    super::replace_file(&path, "next", create_exclusive, |_| Ok(())).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"next");
+    assert_eq!(fs::read(residue).unwrap(), grown);
+}

@@ -49,6 +49,7 @@ COMMON = {
         'queue::storage::checkpoint::tests::interrupted_retry_and_abandon_report_only_selected_tasks_without_acting_on_them',
         'queue::storage::replacement::tests::a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection',
         'queue::storage::replacement::tests::occupied_names_and_recycled_ids_share_the_original_budget_without_replay',
+        'queue::storage::replacement::tests::rechecks_temporary_capacity_before_initial_and_replacement_publication',
         'queue::storage::replacement::tests::recycled_objects_are_held_empty_until_a_distinct_publication_is_ready',
         'queue::tracked::identities::a_new_batch_cannot_claim_an_existing_object_or_any_part_of_its_storage',
         'queue::tracked::identities::both_images_reserve_objects_until_release_has_been_published',
