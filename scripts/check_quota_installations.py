@@ -74,7 +74,11 @@ def verify(root):
     attempt(second, "rename", "moved", True)
     require(ledger.read_bytes() == balance(7), "A ausência do nome não prova remoção")
     require((second / "rename" / "moved").is_dir(), "Área deslocada removida")
-    full = empty[:-640] + bytes([165]) * 640
+    attempt(first, "archive", "archive", True)
+    require(ledger.read_bytes() == balance(10), "Débito do arquivo e relatório publicado")
+    attempt(second, "after-archive", "1", True)
+    require(ledger.read_bytes() == balance(11), "Publicações esquecidas após reinício")
+    full = balance(640)
     # Um marcador e duas extensões. Com apenas duas livres a segunda
     # reserva tem de falhar, e a primeira é restituída ao sair.
     slot = "reservations_require_the_original_volume_directory_and_distinct_objects"
@@ -95,6 +99,7 @@ def verify(root):
     ledger.write_bytes(balance(639))
     attempt(first, "last", "strict-last", True)
     require(ledger.read_bytes() == full, "Inicialização interrompida sem débito")
+    attempt(second, "full-archive", "archive-full", True)
     attempt(second, "full-strict", "strict-denied", True)
     attempt(second, "full", "1", False)
     require(ledger.read_bytes() == full, "Saldo alterado na recusa")

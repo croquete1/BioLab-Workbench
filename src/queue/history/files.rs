@@ -371,7 +371,10 @@ impl StagedFile<'_> {
         let _original =
             crate::queue::storage::verified_file(&self.temp, self.id, bytes, bytes.len())
                 .map_err(|_| DestinationChanged)?;
-        self.unlink()
+        self.unlink()?;
+        // Só este percurso confirma a remoção sem publicação.
+        self.reservation.confirm_removed();
+        Ok(())
     }
 
     fn unlink(&mut self) -> Result<(), HistoryError> {
@@ -379,7 +382,6 @@ impl StagedFile<'_> {
             return Err(DestinationChanged);
         }
         fs::remove_file(&self.temp).map_err(|_| FileUnavailable)?;
-        self.reservation.confirm_removed();
         Ok(())
     }
 
@@ -458,6 +460,8 @@ impl StagedFile<'_> {
         if !is_publication_pair(&self.temp, &self.target.path, self.id) {
             return Err(PublishedUnconfirmed);
         }
+        // A ligação definitiva mantém a alocação após retirar o nome
+        // privado, inclusive se a confirmação posterior falhar.
         self.unlink().map_err(|_| PublishedUnconfirmed)?;
         let path = &self.target.path;
         sync_parent(path).map_err(|_| PublishedUnconfirmed)?;

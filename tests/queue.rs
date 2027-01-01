@@ -434,6 +434,36 @@ fn quota_child(partial: bool) -> ! {
 #[ignore = "executado em subprocesso pelo teste de saída abrupta"]
 fn abrupt_queue_child() {
     match std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() {
+        Ok("archive" | "archive-full") if !cfg!(debug_assertions) => {
+            use biolab_core::queue::history::{
+                save_capture, save_report, HistoryError, RecoveryHistory,
+            };
+            let root = std::env::current_dir().unwrap();
+            let platform = if cfg!(windows) { "windows" } else { "unix" };
+            let text = format!("biolab-recovery-history\t1\t0\nstorage\t8\t1\t8\t2\t8\t10\nbiolab-tracked-queue\t1\t{platform}\t7\t8\t0\nbiolab-queue\t1\n---\n");
+            let history = RecoveryHistory::parse(text.as_bytes()).unwrap();
+            let archive = root.join("capture.tsv");
+            let report = root.join("report.json");
+            if std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").unwrap() == "archive-full" {
+                assert!(matches!(
+                    save_capture(&archive, text.as_bytes()),
+                    Err(HistoryError::PublicationCapacity)
+                ));
+                assert!(matches!(
+                    save_report(&history, &report, "{}"),
+                    Err(HistoryError::PublicationCapacity)
+                ));
+                assert!(fs::read_dir(root).unwrap().next().is_none());
+            } else {
+                save_capture(&archive, text.as_bytes()).unwrap();
+                let body = format!("{{\"value\":\"{}\"}}", "x".repeat(65536));
+                save_report(&history, &report, &body).unwrap();
+                assert_eq!(fs::read_to_string(archive).unwrap(), text);
+                assert_eq!(fs::read_to_string(report).unwrap(), body);
+                assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+            }
+            std::process::exit(37);
+        }
         Ok("strict-last") if !cfg!(debug_assertions) => {
             assert!(matches!(
                 Queue::create_simple(std::path::Path::new("queue.tsv")),

@@ -427,18 +427,7 @@ impl LockGuard {
     pub(super) fn existing(queue: &Path, write: bool) -> Result<Self, QueueError> {
         let path = Self::path(queue);
         let expected = checked_path(&path).map_err(|_| QueueError::LockNeedsReview)?;
-        let mut options = fs::OpenOptions::new();
-        #[cfg(target_os = "linux")]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(0o400000 | 0o4000); // O_NOFOLLOW | O_NONBLOCK
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
-        }
-        let file = options.read(true).write(write).open(&path)?;
+        let file = open_local_file(&path, write)?;
         if identity(&file).ok() != Some(expected) {
             return Err(QueueError::LockNeedsReview);
         }
@@ -478,9 +467,26 @@ impl LockGuard {
     }
 }
 
+// Recusar ligações no componente final e evitar bloquear numa FIFO
+// entre a inspeção do nome e a confirmação da identidade do descritor.
+fn open_local_file(path: &Path, write: bool) -> io::Result<File> {
+    let mut options = fs::OpenOptions::new();
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(0o400000 | 0o4000); // O_NOFOLLOW | O_NONBLOCK
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    options.read(true).write(write).open(path)
+}
+
 fn open_tracked_file(path: &Path, limit: usize) -> Result<(FileId, File), QueueError> {
     let source = checked_bounded_path(path, limit)?;
-    let file = File::open(path)?;
+    let file = open_local_file(path, false)?;
     if identity(&file)? != source {
         return Err(QueueError::DocumentChanged);
     }
