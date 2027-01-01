@@ -6,7 +6,8 @@ pub(super) struct Charge(Vec<Lease>);
 
 impl Charge {
     pub(super) fn acquire(count: usize) -> Result<Self, WorkspaceError> {
-        if count == 0 || count > MAX_SLOTS {
+        if count == 0 || count > MAX_SLOTS || !crate::queue::publication_budget::ledger::available()
+        {
             return Err(WorkspaceError::QuotaExceeded);
         }
         reserve(Pool::Scratch, count)

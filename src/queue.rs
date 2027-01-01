@@ -441,7 +441,17 @@ impl LockGuard {
         sync: fn(&fs::File, &Path) -> io::Result<()>,
     ) -> Result<Self, QueueError> {
         let path = Self::path(queue);
-        let (file, created) = match Self::marker_options().open(&path) {
+        let creation = match fs::symlink_metadata(&path) {
+            Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if !publication_budget::ledger::available() {
+                    return Err(QueueError::PublicationCapacity);
+                }
+                Self::marker_options().open(&path)
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let (file, created) = match creation {
             Ok(file) => (file, true),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 // Não disputar o lock de um ficheiro ainda vazio/parcial:

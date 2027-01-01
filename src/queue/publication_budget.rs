@@ -1,7 +1,7 @@
 //! Reserva conjunta dos documentos privados em vias de publicação.
 use super::{history::MAX_HISTORY_BYTES, MAX_TRACKED_BYTES};
 use std::sync::Mutex;
-pub(super) mod ledger;
+pub(crate) mod ledger;
 
 // Um histórico e dois documentos completos. Cada candidato, mesmo vazio,
 // ocupa pelo menos uma unidade. A unidade não mede os blocos do volume.
@@ -26,6 +26,10 @@ pub(crate) fn reserve(bytes: usize) -> Option<Reservation<'static>> {
     if bytes > MAX_HISTORY_BYTES {
         return None;
     }
+    registered(bytes)
+}
+
+fn registered(bytes: usize) -> Option<Reservation<'static>> {
     let mut entry = claim(bytes)?;
     if !ledger::change(entry.charge, true) {
         return None;
@@ -186,7 +190,7 @@ pub(super) fn account_previous(
     if total == 0 {
         return Ok(None);
     }
-    claim(total)
+    registered(total)
         .map(Some)
         .ok_or_else(|| std::io::ErrorKind::QuotaExceeded.into())
 }

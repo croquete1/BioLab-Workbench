@@ -1,5 +1,6 @@
 //! Débito persistente antes da criação. Não inferir limpeza após reinício.
 use super::{claim, Reservation, LIMIT, UNIT};
+mod installation;
 use crate::workspace::{directory_id, handle_id, is_real_file, ObjectReference};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -30,6 +31,10 @@ struct Ledger {
 
 impl Ledger {
     fn open(path: &Path, create: bool) -> io::Result<Self> {
+        Self::load(path, create, false)
+    }
+
+    fn load(path: &Path, create: bool, shared: bool) -> io::Result<Self> {
         if path
             .components()
             .any(|part| matches!(part, std::path::Component::ParentDir))
@@ -41,16 +46,26 @@ impl Ledger {
         let folder = path.parent().ok_or_else(invalid)?;
         let parent = directory_id(folder).map_err(|_| invalid())?;
         let reference = ObjectReference::directory(folder, parent).map_err(|_| invalid())?;
-        if !create && !is_real_file(path, &fs::symlink_metadata(path)?) {
-            return Err(invalid());
+        if !create {
+            let metadata = fs::symlink_metadata(path)?;
+            if !is_real_file(path, &metadata) {
+                return Err(invalid());
+            }
+            // Não disputar o bloqueio com o criador de um registo ainda vazio.
+            if shared && metadata.len() == 0 {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
         }
         let mut options = File::options();
         options.read(true).write(true).create_new(create);
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
-            // FILE_SHARE_READ, FILE_FLAG_OPEN_REPARSE_POINT
-            options.share_mode(1).custom_flags(0x0020_0000);
+            // Na instalação os donos aguardam sobre o mesmo objeto. Não
+            // permitir substituição. O registo adicional continua exclusivo.
+            options
+                .share_mode(if shared && !create { 3 } else { 1 })
+                .custom_flags(0x0020_0000);
         }
         #[cfg(target_os = "linux")]
         {
@@ -66,7 +81,11 @@ impl Ledger {
                 return Err(invalid());
             }
         }
-        file.try_lock().map_err(io::Error::from)?;
+        if shared && !create {
+            installation::lock(&file)?;
+        } else {
+            file.try_lock().map_err(io::Error::from)?;
+        }
         let id = handle_id(&file).map_err(|_| invalid())?;
         let mut ledger = Self {
             file,
@@ -87,10 +106,12 @@ impl Ledger {
             super::super::sync_parent(path)?;
         }
         let used = ledger.read()?;
-        if used > 0 {
+        if !shared && used > 0 {
             ledger._debt = Some(claim(used * UNIT).ok_or(io::ErrorKind::QuotaExceeded)?);
         }
-        ledger.floor = used;
+        if !shared {
+            ledger.floor = used;
+        }
         ledger.used = used;
         Ok(ledger)
     }
@@ -162,6 +183,13 @@ impl Ledger {
 
 /// Criar uma única vez em pasta privada já preparada, sem substituir ficheiros.
 pub fn init_quota_ledger(path: &Path) -> io::Result<()> {
+    if path
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|name| name.eq_ignore_ascii_case(".biolab-state-v1"))
+    {
+        return Err(invalid());
+    }
     Ledger::open(path, true).map(drop)
 }
 
@@ -172,6 +200,25 @@ pub fn use_quota_ledger(path: &Path) -> io::Result<()> {
 }
 
 pub(super) fn change(bytes: usize, add: bool) -> bool {
+    if add {
+        if !installation::change(bytes / UNIT, true) {
+            return false;
+        }
+        if !additional(bytes, true) {
+            installation::change(bytes / UNIT, false);
+            return false;
+        }
+        true
+    } else {
+        additional(bytes, false) && installation::change(bytes / UNIT, false)
+    }
+}
+
+pub(crate) fn available() -> bool {
+    installation::change(0, true)
+}
+
+fn additional(bytes: usize, add: bool) -> bool {
     match SESSION.get_or_init(|| None) {
         None => true,
         Some(session) => session
@@ -182,6 +229,7 @@ pub(super) fn change(bytes: usize, add: bool) -> bool {
 
 #[cfg(test)]
 pub(crate) fn check_restart(root: &Path) {
+    installation::check(root);
     let path = root.join("biolab-quota-v1.blq");
     assert!(Ledger::open(&path, false).is_err());
     let mut first = Ledger::open(&path, true).unwrap();

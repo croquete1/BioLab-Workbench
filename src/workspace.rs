@@ -280,6 +280,9 @@ impl TaskWorkspace {
             return Err(WorkspaceError::InvalidRoot);
         }
         let root = fs::canonicalize(root).map_err(|_| WorkspaceError::InvalidRoot)?;
+        if !crate::queue::publication_budget::ledger::available() {
+            return Err(WorkspaceError::QuotaExceeded);
+        }
         for _ in 0..CREATE_ATTEMPTS {
             let path = root.join(format!("{task_id}-{}", unique_suffix()));
             match create_private_dir(&path) {
