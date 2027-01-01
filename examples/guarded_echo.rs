@@ -358,7 +358,25 @@ fn run(refusal: &mut u8) -> Result<u8> {
     *refusal = 42;
     let ids = queue.submit(&keys.iter().map(String::as_str).collect::<Vec<_>>())?;
     *refusal = 43;
-    let mut attempts = queue.start(&ids[..SHARED_QUEUE_SLOTS])?;
+    let mut attempts = queue
+        .start(&ids[..SHARED_QUEUE_SLOTS])
+        .inspect_err(|error| {
+            use biolab_core::{queue::QueueError, workspace::WorkspaceError};
+            // Só o dono classifica a reserva. Não ampliar os códigos aceites do filho.
+            *refusal = match error {
+                ScratchError::Storage(WorkspaceError::QuotaExceeded) => 71,
+                ScratchError::Queue(QueueError::PublicationCapacity) => 72,
+                ScratchError::Queue(_) => 73,
+                ScratchError::Storage(WorkspaceError::Io(e))
+                    if e.kind() == io::ErrorKind::StorageFull =>
+                {
+                    74
+                }
+                ScratchError::Storage(_) => 75,
+                ScratchError::AllocationUnconfirmed => 76,
+                _ => 43,
+            };
+        })?;
     require(queue.reserved_bytes() == SHARED_QUEUE_SLOTS * SLOT_BYTES)?;
     deliver(&mut queue, &mut attempts[0], &root, refusal)
 }

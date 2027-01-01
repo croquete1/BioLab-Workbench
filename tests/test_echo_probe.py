@@ -223,6 +223,10 @@ class EchoProbeTests(unittest.TestCase):
         from scripts import verify_local_delivery as delivery
 
         steps = ("create", "submit", "reserve", "launch", "issue", "input", "handshake", "notify")
+        causes = ("quota", "publication", "queue", "disk_full", "storage", "allocation")
+        for code, cause in enumerate(causes, 71):
+            self.assertEqual(delivery._owner_status(code), f" owner:{code} stage:reserve_{cause}")
+        self.assertEqual(delivery._owner_status(77), " owner:77")
         for code, stage in enumerate(steps, 41):
             self.assertEqual(delivery._owner_status(code), f" owner:{code} stage:{stage}")
         from unittest.mock import MagicMock
