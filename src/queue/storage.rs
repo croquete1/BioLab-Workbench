@@ -405,6 +405,9 @@ impl LockGuard {
     }
 
     fn finish_initialization(&mut self, queue: &Path) -> Result<(), QueueError> {
+        if !crate::queue::publication_budget::root::file(queue) {
+            return Err(QueueError::PublicationCapacity);
+        }
         use std::io::{Seek, Write};
         if !self.initializing {
             return Err(QueueError::LockNeedsReview);
@@ -425,6 +428,9 @@ impl LockGuard {
 
     // Um diagnóstico ou uma desistência não podem criar o sidecar em falta.
     pub(super) fn existing(queue: &Path, write: bool) -> Result<Self, QueueError> {
+        if write && !crate::queue::publication_budget::root::file(queue) {
+            return Err(QueueError::PublicationCapacity);
+        }
         let path = Self::path(queue);
         let expected = checked_path(&path).map_err(|_| QueueError::LockNeedsReview)?;
         let file = open_local_file(&path, write)?;

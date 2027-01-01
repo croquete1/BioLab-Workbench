@@ -87,6 +87,7 @@ impl Pinned {
     }
 
     fn remove(self) -> Result<()> {
+        require(crate::queue::publication_budget::root::file(&self.path))?;
         self.verify()?;
         let Self {
             path,

@@ -555,6 +555,9 @@ fn parents(relative: &str) -> impl Iterator<Item = &str> {
 }
 
 pub(crate) fn create_exclusive(path: &Path) -> io::Result<File> {
+    if !crate::queue::publication_budget::root::file(path) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     {

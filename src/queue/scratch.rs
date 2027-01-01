@@ -258,6 +258,9 @@ pub(super) struct ScratchDirectory<'a> {
 
 impl<'a> ScratchDirectory<'a> {
     pub(super) fn new(path: &'a Path) -> Result<Self, ScratchError> {
+        if !crate::queue::publication_budget::root::directory(path) {
+            return Err(WorkspaceError::InvalidRoot.into());
+        }
         Ok(Self {
             path,
             id: directory_id(path)?,
@@ -267,6 +270,9 @@ impl<'a> ScratchDirectory<'a> {
     }
 
     fn verify(&self, leased: bool) -> Result<(), ScratchError> {
+        if !crate::queue::publication_budget::root::directory(self.path) {
+            return Err(WorkspaceError::InvalidRoot.into());
+        }
         if directory_id(self.path)? != self.id {
             return Err(WorkspaceError::IdentityChanged.into());
         }

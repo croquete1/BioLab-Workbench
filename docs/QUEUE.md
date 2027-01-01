@@ -471,15 +471,31 @@ Sem `debug_assertions`, `start_guarded` recusa a entrega de caminhos antes de mu
 
 O [registo por instalação](../src/queue/publication_budget/ledger/installation.rs) é obrigatório para as publicações e as saídas do produtor. Antes de criar marcadores de fila, áreas ou reservas transitórias, conferir também que existe capacidade. Só em desenvolvimento (com `debug_assertions`) e sem caminho fixado, a primeira reserva cria a pasta privada `.biolab-state-v1` junto do executável e, exclusivamente nessa criação, o ficheiro `biolab-quota-v1.blq`. Uma pasta já existente sem ficheiro, um registo inválido ou a falta de permissões impedem novas escritas. Preservar a pasta ao atualizar. Não instalar em pastas partilhadas sem proteção.
 
-Sem `debug_assertions` (perfil `release` habitual), a falta de configuração impede as reservas. Antes de compilar para produção ou instalar várias cópias, definir `BIOLAB_QUOTA_LEDGER_PATH` na compilação com o caminho absoluto de um registo previamente inicializado em pasta privada. Fixar o mesmo caminho para todos os binários do domínio. O processo não consulta esta variável em execução. A pasta portátil fica reservada ao arranque automático. A opção `--quota-ledger` permite somar um segundo limite exclusivo, nunca desativar o primeiro. Usar ficheiros distintos.
+O binário operacional fixa a raiz de escrita e o registo principal por caminho e identidade na compilação. As quatro variáveis são `BIOLAB_QUOTA_ROOT_PATH`, `BIOLAB_QUOTA_ROOT_ID`, `BIOLAB_QUOTA_LEDGER_PATH` e `BIOLAB_QUOTA_LEDGER_ID`. Uma configuração parcial impede as reservas. Uma compilação sem `debug_assertions` também recusa se faltar toda a configuração. Alterar o ambiente no arranque não muda o domínio.
+
+Preparar uma raiz privada existente no mesmo volume do registo, separada do código e sem conter o registo principal. Antes de compilar, obter os quatro valores a partir dos objetos aprovados. O exemplo assume um ambiente de compilação já revisto e os dois caminhos absolutos do instalador. Não guardar os caminhos ou as identidades em logs públicos.
+
+```python
+import os
+import subprocess
+from pathlib import Path
+from scripts.output_ledger import rust_build_environment
+
+def build(ledger: Path, root: Path) -> None:
+    pins = rust_build_environment(ledger, root)
+    subprocess.run(["cargo", "build", "--release", "--offline", "--locked"],
+                   env={**os.environ, **pins}, check=True)
+```
+
+O [verificador da raiz](../src/queue/publication_budget/root.rs) exige componentes reais, pertença à raiz e o mesmo volume até ao destino. Em Linux recusa escrita por grupo ou outros na pasta do registo e desde a raiz até à pasta de destino. Em Windows exige caminhos locais por unidade. A opção `--quota-ledger` permite somar um segundo limite exclusivo dentro da raiz. A inicialização administrativa fica fora da aplicação instalada. Antes da migração preservar e reconciliar os saldos, preparar as pastas, recompilar todas as cópias e validar antes de substituir os produtores. Uma mudança de identidade requer nova verificação e compilação. Não copiar o saldo sobre um novo objeto.
 
 Antes da primeira ativação, parar os escritores antigos e reconciliar os resíduos anteriores. Usar uma pasta privada, local, estável e separada das áreas e publicações. Proteger a pasta, os antecessores e o ficheiro contra substituição e escrita externa. Em Linux o ficheiro não admite permissões de grupo ou de outros utilizadores. Usar o mesmo caminho absoluto em todos os arranques do domínio.
 
-- Para um registo externo, inicializar uma única vez com `biolab-core init-quota-ledger <pasta-absoluta>/biolab-quota-v1.blq`. Criação exclusiva, sem substituição.
+- Apenas para um domínio novo, usar a ferramenta administrativa isolada (compilação de desenvolvimento sem configuração de quotas) e inicializar uma única vez com `biolab-core init-quota-ledger <pasta-absoluta>/biolab-quota-v1.blq`. Criação exclusiva, sem substituição.
 - Para um segundo limite exclusivo, iniciar com `biolab-core --quota-ledger <pasta-absoluta>/biolab-quota-v1.blq <comando> <argumentos>`. Em Rust, chamar `queue::use_quota_ledger` antes da primeira reserva e abortar em erro. A sessão mantém o bloqueio até sair. Outro dono, registo ausente, identidade diferente ou formato inválido impedem o arranque com esta opção.
 - As reservas de publicação e do produtor são sincronizadas antes da criação. Um abandono sem limpeza confirmada mantém a dívida, mesmo após reinício noutra pasta. Cada processo apenas restitui o que reservou. No limite exclusivo o saldo anterior é o mínimo da sessão. A leitura das pastas pode contar os mesmos resíduos novamente. Pode haver recusa conservadora. Não apagar, repor ou substituir o registo para recuperar capacidade. Se houver dívida sem prova de remoção, preservar o estado e suspender novas admissões quando faltar capacidade.
 
-Não há recuperação automática de parcelas antigas, inventário retroativo, prova de resistência a corte de energia nem autenticação do ficheiro. Cópias de desenvolvimento sem configuração em pastas diferentes não partilham a dívida após reinício. A remoção externa da pasta completa não se distingue de uma instalação nova. O registo não cobre todo o armazenamento definitivo, os metadados ou escritores externos. As extensões transitórias mantêm o limite nativo de 32 e também consomem uma unidade de 64 KiB por extensão no saldo comum. O débito do lote precede a criação. Cada extensão recebe a sua parte sem novo débito. Uma interrupção sem destrutores deixa dívida conservadora mesmo que o sistema operativo remova o ficheiro.
+Não há recuperação automática de parcelas antigas, inventário retroativo, prova de resistência a corte de energia nem autenticação do ficheiro. Cópias de desenvolvimento sem configuração em pastas diferentes não partilham a dívida após reinício. Nesse modo de desenvolvimento a remoção externa da pasta completa não se distingue de uma instalação nova. O registo não cobre todo o armazenamento definitivo, os metadados ou escritores externos. As extensões transitórias mantêm o limite nativo de 32 e também consomem uma unidade de 64 KiB por extensão no saldo comum. O débito do lote precede a criação. Cada extensão recebe a sua parte sem novo débito. Uma interrupção sem destrutores deixa dívida conservadora mesmo que o sistema operativo remova o ficheiro.
 
 Executar `python -B -m scripts.check_quota_installations` na raiz para verificar duas cópias de produção com um registo sintético comum, perda do produtor, reinício e recusa por ausência ou esgotamento. O ensaio usa uma pasta temporária própria e Cargo offline.
 

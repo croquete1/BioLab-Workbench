@@ -38,6 +38,9 @@ impl Candidate<'_> {
     }
 
     fn check_parent(&self) -> Result<(), QueueError> {
+        if !crate::queue::publication_budget::root::file(&self.path) {
+            return Err(QueueError::PublicationCapacity);
+        }
         if parent_id(&self.path)? != self.parent {
             return Err(QueueError::DocumentChanged);
         }
@@ -55,6 +58,9 @@ impl Drop for Candidate<'_> {
 }
 
 fn remove_original(path: &Path, id: FileId, bytes: &[u8]) -> Result<(), QueueError> {
+    if !crate::queue::publication_budget::root::file(path) {
+        return Err(QueueError::PublicationCapacity);
+    }
     let _original = verified_file(path, id, bytes, bytes.len())?;
     fs::remove_file(path)?;
     Ok(())
@@ -115,6 +121,9 @@ fn stage<'a>(
     create: fn(&Path) -> io::Result<File>,
     available: impl FnMut(FileId) -> bool,
 ) -> Result<(Candidate<'a>, File), QueueError> {
+    if !crate::queue::publication_budget::root::file(path) {
+        return Err(QueueError::PublicationCapacity);
+    }
     let parent = parent_id(path)?;
     let folder = path.parent().ok_or(QueueError::DocumentChanged)?;
     let retained =

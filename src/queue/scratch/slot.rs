@@ -29,6 +29,9 @@ impl Slot {
         reference: &[u8],
         charge: Charge,
     ) -> Result<Self, WorkspaceError> {
+        if !crate::queue::publication_budget::root::directory(root) {
+            return Err(WorkspaceError::InvalidRoot);
+        }
         if reference.len() > SLOT_BYTES {
             return Err(WorkspaceError::QuotaExceeded);
         }

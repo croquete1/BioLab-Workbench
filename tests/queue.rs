@@ -469,6 +469,21 @@ fn abrupt_queue_child() {
             }
             std::process::exit(37);
         }
+        Ok("outside-work") if !cfg!(debug_assertions) => {
+            use biolab_core::queue::scratch::{ScratchError, ScratchQueue};
+            use biolab_core::workspace::{TaskWorkspace, WorkspaceError};
+            let root = std::env::current_dir().unwrap();
+            assert!(matches!(
+                TaskWorkspace::create(&root, "outside"),
+                Err(WorkspaceError::InvalidRoot)
+            ));
+            assert!(matches!(
+                ScratchQueue::create(&root.join("queue.tsv"), &root),
+                Err(ScratchError::Storage(WorkspaceError::InvalidRoot))
+            ));
+            assert!(fs::read_dir(root).unwrap().next().is_none());
+            std::process::exit(37);
+        }
         Ok("strict-last") if !cfg!(debug_assertions) => {
             assert!(matches!(
                 Queue::create_simple(std::path::Path::new("queue.tsv")),

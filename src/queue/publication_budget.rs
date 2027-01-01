@@ -2,6 +2,7 @@
 use super::{history::MAX_HISTORY_BYTES, MAX_TRACKED_BYTES};
 use std::sync::Mutex;
 pub(crate) mod ledger;
+pub(crate) mod root;
 
 // Um histórico e dois documentos completos. Cada candidato, mesmo vazio,
 // ocupa pelo menos uma unidade. A unidade não mede os blocos do volume.

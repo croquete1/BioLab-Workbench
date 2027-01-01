@@ -52,7 +52,8 @@ fn initialize_with(
         Ok(file) => file,
         Err(error) => {
             // A abertura falhou. Não existe qualquer prova de posse do marcador.
-            if directory_id(&path).ok() == Some(file_id)
+            if crate::queue::publication_budget::root::directory(&root)
+                && directory_id(&path).ok() == Some(file_id)
                 && fs::remove_dir(&path).is_ok()
                 && fs::symlink_metadata(&path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
             {

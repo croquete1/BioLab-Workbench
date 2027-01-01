@@ -183,6 +183,9 @@ impl Ledger {
 
 /// Criar uma única vez em pasta privada já preparada, sem substituir ficheiros.
 pub fn init_quota_ledger(path: &Path) -> io::Result<()> {
+    if !super::root::development() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     if path
         .parent()
         .and_then(Path::file_name)
@@ -195,6 +198,9 @@ pub fn init_quota_ledger(path: &Path) -> io::Result<()> {
 
 /// Ativar antes da primeira reserva e manter a exclusão até sair.
 pub fn use_quota_ledger(path: &Path) -> io::Result<()> {
+    if !super::root::file(path) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let ledger = Ledger::open(path, false)?;
     SESSION.set(Some(Mutex::new(ledger))).map_err(|_| invalid())
 }
@@ -224,7 +230,7 @@ fn additional(bytes: usize, add: bool) -> bool {
         None => true,
         Some(session) => session
             .lock()
-            .is_ok_and(|mut l| l.change(bytes / UNIT, add).is_ok()),
+            .is_ok_and(|mut l| super::root::file(&l.path) && l.change(bytes / UNIT, add).is_ok()),
     }
 }
 

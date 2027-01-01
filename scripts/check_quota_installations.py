@@ -16,10 +16,23 @@ def require(condition, message):
 
 
 def verify(root):
+    from .output_ledger import _header_id, rust_build_environment
+
+    approved = root / "approved"
+    approved.mkdir(mode=0o700)
     ledger = root / "biolab-quota-v1.blq"
     target = root / "target"
-    env = dict(os.environ, BIOLAB_QUOTA_LEDGER_PATH=str(ledger),
-               CARGO_TARGET_DIR=str(target))
+    # Fixar o objeto existente antes de compilar as duas instalações.
+    def provision(path):
+        subprocess.run(
+            ["cargo", "run", "--quiet", "--offline", "--locked", "--bin", "biolab-core",
+             "--", "init-quota-ledger", path],
+            env=dict(os.environ, CARGO_TARGET_DIR=str(target)), check=True, timeout=300,
+        )
+
+    provision(ledger)
+    original = root / "held-ledger"
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target), **rust_build_environment(ledger, approved))
     build = subprocess.run(
         ["cargo", "test", "--offline", "--locked", "--release", "--lib", "--test",
          "queue", "--no-run", "--message-format=json"],
@@ -31,23 +44,28 @@ def verify(root):
         if item.get("executable"):
             binaries[item["target"]["name"]] = Path(item["executable"])
 
-    def provision(path):
-        subprocess.run([binaries["biolab-core"], "init-quota-ledger", path],
-                       check=True, timeout=20)
+    forbidden = approved / ledger.name
+    result = subprocess.run(
+        [binaries["biolab-core"], "init-quota-ledger", forbidden],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20,
+    )
+    require(result.returncode == 1 and not forbidden.exists(), "Inicialização operacional")
 
-    first, second = root / "first", root / "second"
+    first, second = approved / "first", approved / "second"
     for folder in (first, second):
-        folder.mkdir()
+        folder.mkdir(mode=0o700)
         shutil.copy2(binaries["queue"], folder)
     provision(first / ledger.name)
 
-    def attempt(folder, name, mode, accepted):
-        cwd = folder / name
-        cwd.mkdir()
+    def attempt(folder, name, mode, accepted, parent=None):
+        cwd = (parent or folder) / name
+        cwd.mkdir(mode=0o700)
         # Uma variável em execução não pode escolher outro registo.
         result = subprocess.run(
             [folder / binaries["queue"].name, "--ignored", "--exact", "abrupt_queue_child"],
             env=dict(env, BIOLAB_QUEUE_ABRUPT_TEST_CHILD=mode,
+                     BIOLAB_QUOTA_ROOT_PATH=str(cwd),
+                     BIOLAB_QUOTA_ROOT_ID=_header_id(cwd.stat()),
                      BIOLAB_QUOTA_LEDGER_PATH=str(first / ledger.name)),
             cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45,
         )
@@ -57,15 +75,40 @@ def verify(root):
             require(not any(cwd.iterdir()), "Escrita após recusa")
         require(not (folder / ".biolab-state-v1").exists(), "Saldo portátil")
 
+    ledger.rename(original)
     attempt(second, "missing-strict", "strict-denied", True)
     attempt(second, "missing", "1", False)
     require(not ledger.exists(), "Criação sem provisão")
     provision(ledger)
+    replacement = ledger.read_bytes()
+    attempt(first, "fresh-replacement", "strict-denied", True)
+    require(ledger.read_bytes() == replacement, "Débito noutro registo")
+    ledger.rename(root / "replacement-ledger")
+    original.rename(ledger)
     empty = ledger.read_bytes()
     require(empty.endswith(b"Z" * 640), "Formato inesperado")
 
     def balance(used: int) -> bytes:
         return empty[:-640] + bytes([165]) * used + b"Z" * (640 - used)
+
+    attempt(first, "outside", "strict-denied", True, root)
+    attempt(second, "outside-archive", "archive-full", True, root)
+    attempt(first, "outside-work", "outside-work", True, root)
+    attempt(second, "approved-other", "strict-denied", True, root)
+    if os.name == "posix":
+        shared = approved / "shared"
+        shared.mkdir()
+        shared.chmod(0o770)
+        attempt(first, "shared-root", "strict-denied", True, shared)
+        shared.chmod(0o700)
+    saved = root / "held"
+    approved.rename(saved)
+    approved.mkdir(mode=0o700)
+    attempt(saved / "first", "swapped", "strict-denied", True, approved)
+    (approved / "swapped").rmdir()
+    approved.rmdir()
+    saved.rename(approved)
+    require(ledger.read_bytes() == empty, "Recusa fora da raiz alterou o saldo")
 
     # Domínio de ensaio sem outros escritores. O Rust tem saldo persistente
     # livre, mas o Python ocupa todas as posições nativas antes da criação.
@@ -132,6 +175,12 @@ sys.exit(publish(bytes(int(sys.argv[3])),sys.argv[2]))
     require(ledger.read_bytes() == balance(20), "Contenção alterou o saldo")
     publish(second, "after-lock", 0, 0)
     require(ledger.read_bytes() == balance(21), "Saída vazia sem débito")
+    require((first / ledger.name).read_bytes().endswith(balance(5)[-640:]),
+            "Dívida parcial perdida no registo adicional")
+    attempt(first, "extra", "scratch-debit", True)
+    require(ledger.read_bytes() == balance(24), "Saldo principal não debitado")
+    require((first / ledger.name).read_bytes().endswith(balance(8)[-640:]),
+            "Saldo adicional não debitado")
     full = balance(640)
     # Um marcador e duas extensões. Com apenas duas livres a segunda
     # reserva tem de falhar, e a primeira é restituída ao sair.
@@ -140,7 +189,8 @@ sys.exit(publish(bytes(int(sys.argv[3])),sys.argv[2]))
         before = full[:-free] + b"Z" * free
         ledger.write_bytes(before)
         result = subprocess.run(
-            [binaries["biolab_core"], slot], env=env, cwd=second,
+            [binaries["biolab_core"], slot],
+            env=dict(env, TMPDIR=str(second), TEMP=str(second), TMP=str(second)), cwd=second,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45,
         )
         if free == 3:

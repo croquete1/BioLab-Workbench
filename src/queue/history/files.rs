@@ -238,6 +238,9 @@ impl Destination {
     }
 
     pub(super) fn check(&self) -> Result<(), HistoryError> {
+        if !crate::queue::publication_budget::root::file(&self.path) {
+            return Err(HistoryError::PublicationCapacity);
+        }
         if storage_parent(&self.path, self.root).ok() != Some(self.parent) {
             return Err(DestinationChanged);
         }
@@ -378,6 +381,9 @@ impl StagedFile<'_> {
     }
 
     fn unlink(&mut self) -> Result<(), HistoryError> {
+        if !crate::queue::publication_budget::root::file(&self.temp) {
+            return Err(HistoryError::PublicationCapacity);
+        }
         if storage_parent(&self.temp, self.target.root).ok() != Some(self.target.parent) {
             return Err(DestinationChanged);
         }

@@ -272,6 +272,9 @@ impl TaskWorkspace {
     }
 
     fn prepare(root: &Path, task_id: &str) -> Result<Self, WorkspaceError> {
+        if !crate::queue::publication_budget::root::directory(root) {
+            return Err(WorkspaceError::InvalidRoot);
+        }
         if !valid_task_id(task_id) {
             return Err(WorkspaceError::InvalidTaskId);
         }
@@ -416,6 +419,7 @@ impl TaskWorkspace {
     }
 
     fn read_marker(&self) -> Result<Vec<u8>, WorkspaceError> {
+        self.verify_location()?;
         let metadata = match fs::symlink_metadata(&self.path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -511,6 +515,9 @@ impl TaskWorkspace {
     }
 
     fn verify_location(&self) -> Result<(), WorkspaceError> {
+        if !crate::queue::publication_budget::root::directory(&self.root) {
+            return Err(WorkspaceError::InvalidRoot);
+        }
         // Só remover se ainda for um diretório real, filho direto da raiz canónica.
         if self.path.parent() != Some(self.root.as_path())
             || self

@@ -439,6 +439,9 @@ impl LockGuard {
     }
 
     fn create_marker(path: &Path, strict: bool) -> Result<Option<Self>, QueueError> {
+        if !crate::queue::publication_budget::root::file(path) {
+            return Err(QueueError::PublicationCapacity);
+        }
         let mut charge = publication_budget::reserve(LOCK_MARKER.len())
             .ok_or(QueueError::PublicationCapacity)?;
         let file = match Self::marker_options().open(path) {

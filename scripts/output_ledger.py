@@ -122,6 +122,21 @@ class Installation:
         return used
 
 
+def rust_build_environment(ledger: Path, root: Path) -> dict[str, str]:
+    """Valores de compilação locais. Nunca aceitar uma identidade fornecida pelo cliente."""
+    installation = Installation(ledger, root)
+    profile, _ = installation.snapshot()
+    with installation.locked(profile) as (fd, header, used):
+        values = {
+            "BIOLAB_QUOTA_LEDGER_PATH": str(ledger),
+            "BIOLAB_QUOTA_LEDGER_ID": header.decode("ascii").removeprefix("biolab-quota-v1 ").rstrip("\n"),
+            "BIOLAB_QUOTA_ROOT_PATH": str(root),
+            "BIOLAB_QUOTA_ROOT_ID": _header_id(root.lstat()),
+        }
+        _require(installation.read(fd, profile, header) == used)
+        return values
+
+
 def prepare_profile(ledger: Path, root: Path) -> bytes:
     installation = Installation(ledger, root)
     profile, _ = installation.snapshot()

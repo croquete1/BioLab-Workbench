@@ -22,7 +22,7 @@ static DOMAIN: Mutex<Domain> = Mutex::new(Domain {
 fn location() -> io::Result<(PathBuf, bool)> {
     select(
         option_env!("BIOLAB_QUOTA_LEDGER_PATH"),
-        cfg!(debug_assertions),
+        super::super::root::development(),
     )
 }
 
@@ -108,6 +108,13 @@ impl Domain {
         }
         let mut ledger = acquire(path, bootstrap && self.identity.is_none())?;
         let identity = (ledger.parent, ledger.id);
+        if !bootstrap
+            && option_env!("BIOLAB_QUOTA_LEDGER_PATH").is_some()
+            && !super::super::root::bound_ledger(ledger.parent, ledger.id)
+        {
+            self.blocked = true;
+            return Err(invalid());
+        }
         if self.identity.is_some_and(|expected| identity != expected) || ledger.used < self.owned {
             self.blocked = true;
             return Err(invalid());
@@ -139,6 +146,12 @@ pub(super) fn change(count: usize, add: bool) -> bool {
     let Ok((path, bootstrap)) = location() else {
         return false;
     };
+    if !bootstrap
+        && !option_env!("BIOLAB_QUOTA_ROOT_PATH")
+            .is_some_and(|path| super::super::root::directory(Path::new(path)))
+    {
+        return false;
+    }
     DOMAIN
         .lock()
         .is_ok_and(|mut domain| domain.apply(&path, bootstrap, count, add).is_ok())
