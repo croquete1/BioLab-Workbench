@@ -1558,8 +1558,13 @@ mod tests {
         assert_eq!(queue.start_next().unwrap(), Some(2));
     }
 
+    // Estes seis cenários esperam esgotar os nomes antes da quota.
+    // 6 × 128 resíduos simultâneos excederiam as 640 unidades comuns.
+    static COLLISION_FIXTURE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn recovery_at_capacity_preserves_bytes_and_releases_lock_on_failed_save() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut before = format!("{HEADER}\n");
@@ -1598,6 +1603,7 @@ mod tests {
 
     #[test]
     fn resident_indexes_are_unchanged_on_failed_persistence() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut queue = Queue::open(&path).unwrap();
@@ -2584,6 +2590,7 @@ mod tests {
 
     #[test]
     fn start_batch_preserves_persistence_boundaries() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut queue = Queue::open(&path).unwrap();
@@ -2637,6 +2644,7 @@ mod tests {
 
     #[test]
     fn attempt_outcome_preserves_persistence_boundaries() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut queue = Queue::open(&path).unwrap();
@@ -2684,6 +2692,7 @@ mod tests {
 
     #[test]
     fn outcome_batch_preserves_persistence_boundaries() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut queue = Queue::open(&path).unwrap();
@@ -2738,6 +2747,7 @@ mod tests {
 
     #[test]
     fn interruption_batch_preserves_state_at_both_persistence_boundaries() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut queue = Queue::open(&path).unwrap();
