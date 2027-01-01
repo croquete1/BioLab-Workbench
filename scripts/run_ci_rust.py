@@ -21,6 +21,7 @@ MIN_PASSED = {
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
     'tests/queue.rs': 63, 'tests/queue_cli.rs': 84, 'tests/workspace.rs': 31,
     'tests/exchange_process.rs': 133, 'tests/recovery.rs': 145,
+    'tests/scratch_limit.rs': 1,
     'doc:biolab_core': 0,
 }
 WINDOWS_FLOORS = {

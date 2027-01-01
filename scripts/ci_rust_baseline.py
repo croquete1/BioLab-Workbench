@@ -440,6 +440,9 @@ COMMON = {
         'describes_workspace_candidates_without_authorizing_recovery_or_cleanup',
         'rejects_invalid_input_versions_and_arguments_without_output',
     )),
+    'tests/scratch_limit.rs': frozenset((
+        'scratch::the_aggregate_ceiling_precedes_start_and_capacity_returns_after_cancellation',
+    )),
     'tests/recovery.rs': frozenset((
         'a_guard_does_not_authorize_an_identical_queue_with_a_new_lock',
         'batch::a_divergent_queue_blocks_both_removals_after_observation',
@@ -476,7 +479,7 @@ COMMON = {
         'scratch::ordinary_queues_never_adopt_the_transient_layout_or_the_reverse',
         'scratch::same_directory_rejects_another_queue_even_while_visibly_empty',
         'scratch::stale_or_mixed_observations_cannot_recover_the_batch',
-        'scratch::the_aggregate_ceiling_precedes_start_and_capacity_returns_after_cancellation',
+        'scratch::oversized_batch_is_refused_before_any_slot_or_state_is_published',
         'scratch::unknown_entry_or_replaced_root_never_becomes_a_cleanup_target',
         'scratch::waiting_cancellation_checks_the_attempt_and_never_takes_a_running_reservation',
         'tracked::storage::observed_queue_objects_cannot_double_as_retained_folders_or_markers',
