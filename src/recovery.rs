@@ -377,6 +377,10 @@ impl Queue {
         plan: OutputPlan,
     ) -> Result<GuardedAttempt, ReleaseError> {
         self.require_legacy()?;
+        // A interface antiga entrega caminhos graváveis fora da reserva.
+        if !cfg!(debug_assertions) {
+            return Err(QueueError::CustodyRequired.into());
+        }
         if self.next_for_start()? != Some(expected) {
             return Err(ReleaseError::NotCurrentHead);
         }

@@ -260,6 +260,7 @@ pub struct TaskWorkspace {
     path: PathBuf,
     identity: Identity,
     cleanup: Cleanup,
+    marker_charge: Option<creation::MarkerCharge>,
 }
 
 impl TaskWorkspace {
@@ -280,13 +281,11 @@ impl TaskWorkspace {
             return Err(WorkspaceError::InvalidRoot);
         }
         let root = fs::canonicalize(root).map_err(|_| WorkspaceError::InvalidRoot)?;
-        if !crate::queue::publication_budget::ledger::available() {
-            return Err(WorkspaceError::QuotaExceeded);
-        }
+        let charge = creation::MarkerCharge::reserve()?;
         for _ in 0..CREATE_ATTEMPTS {
             let path = root.join(format!("{task_id}-{}", unique_suffix()));
             match create_private_dir(&path) {
-                Ok(()) => return creation::initialize(root, path, unique_suffix()),
+                Ok(()) => return creation::initialize(root, path, unique_suffix(), charge),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error.into()),
             }
@@ -324,6 +323,10 @@ impl TaskWorkspace {
             return Err(WorkspaceError::IdentityChanged);
         }
         let parts = parse_output_path(relative)?;
+        // Em produção a entrega ocorre por bytes sob custódia.
+        if !cfg!(debug_assertions) {
+            return Err(WorkspaceError::ForbiddenEntry);
+        }
         self.verify_identity()?;
         let mut path = self.path.clone();
         for directory in &parts[..parts.len() - 1] {
@@ -497,6 +500,9 @@ impl TaskWorkspace {
         // try_exists seguiria uma ligação pendente criada no mesmo caminho.
         match fs::symlink_metadata(&self.path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if let Some(mut charge) = self.marker_charge.take() {
+                    charge.0.confirm_removed();
+                }
                 self.cleanup = Cleanup::Removed;
                 Ok(())
             }
@@ -532,7 +538,8 @@ impl TaskWorkspace {
                 // não promete parar em pontos de montagem: recusar antes de apagar.
                 check_cleanup_tree(&self.path, self.device(), MAX_WORKSPACE_SCAN_ENTRIES)?;
                 self.verify_identity()?;
-                fs::remove_dir_all(&self.path)?
+                fs::remove_dir_all(&self.path)?;
+                return self.confirm_absence();
             }
             // A ausência prévia pode ser uma deslocação. Só a limpeza
             // administrativa, que não produz confirmação, é idempotente.

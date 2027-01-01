@@ -60,26 +60,32 @@ def verify(root):
     provision(ledger)
     empty = ledger.read_bytes()
     require(empty.endswith(b"Z" * 640), "Formato inesperado")
+    attempt(first, "protected", "protected", True)
+    require(ledger.read_bytes() == empty, "Marcador removido ainda debitado")
     attempt(first, "partial", "partial", True)
     debt = ledger.read_bytes()
-    require(debt == empty[:-640] + bytes([165, 165]) + b"Z" * 638,
+    require(debt == empty[:-640] + bytes([165]) * 3 + b"Z" * 637,
             "Dívida da saída parcial")
     attempt(second, "restart", "1", True)
     require(ledger.read_bytes() == debt, "Restituição de dívida alheia")
+    attempt(second, "rename", "moved", True)
+    require(ledger.read_bytes() == empty[:-640] + bytes([165]) * 4 + b"Z" * 636,
+            "A ausência do nome não prova remoção")
+    require((second / "rename" / "moved").is_dir(), "Área deslocada removida")
     full = empty[:-640] + bytes([165]) * 640
-    # Duas extensões em simultâneo. Com apenas uma livre a segunda
+    # Um marcador e duas extensões. Com apenas duas livres a segunda
     # reserva tem de falhar, e a primeira é restituída ao sair.
     slot = "reservations_require_the_original_volume_directory_and_distinct_objects"
-    for free in (2, 1):
+    for free in (3, 2):
         before = full[:-free] + b"Z" * free
         ledger.write_bytes(before)
         result = subprocess.run(
             [binaries["biolab_core"], slot], env=env, cwd=second,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45,
         )
-        if free == 2:
+        if free == 3:
             require(result.returncode == 0 and b"1 passed" in result.stdout,
-                    f"Falha com duas parcelas: {result.stdout[-1024:]!r}")
+                    f"Falha com três parcelas: {result.stdout[-1024:]!r}")
         else:
             require(result.returncode == 101 and b"QuotaExceeded" in result.stdout,
                     "Segunda extensão sem capacidade")

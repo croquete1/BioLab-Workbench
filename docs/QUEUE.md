@@ -153,8 +153,8 @@ A [API coordenada](../src/recovery.rs) acrescenta uma condição à retoma para 
 
 | Operação | Invariante |
 |---|---|
-| `queue.start_guarded(&expected, root, plan)` | A cópia integral de `Job` tem de coincidir com a primeira tarefa FIFO. Criar uma área exclusiva e conferir o plano antes de registar o arranque. Só entregar a guarda depois da gravação. |
-| `area.output_path(relative)` | Recusar nomes fora do plano antes de criar diretórios. O caminho entregue ao supervisor não impõe limites de escrita ao processo. |
+| `queue.start_guarded(&expected, root, plan)` | Só com `debug_assertions`. A cópia integral de `Job` tem de coincidir com a primeira tarefa FIFO. Criar uma área exclusiva e conferir o plano antes de registar o arranque. Só entregar a guarda depois da gravação. |
+| `area.output_path(relative)` | Só com `debug_assertions`. Recusar nomes fora do plano antes de criar diretórios. O caminho entregue ao supervisor não impõe limites de escrita ao processo. |
 | `area.recovery(&queue)` | Antes de observar a saída, conferir o caminho da fila, chave, ID, adaptador, tentativa e estado interrompido. Vincular a observação à abertura atual. A guarda original tem de sobreviver à reabertura. |
 | `pending.release(tree)` | Exigir `ConfirmedEmpty` e a [remoção seletiva](#saídas-declaradas-e-remoção-seletiva). Só então produzir uma confirmação opaca em memória. Não gravar na fila. |
 | `queue.requeue_released(&[&receipt])` | Conferir o lote inteiro antes de publicar a transição. Rejeitar repetição, cancelamento, troca de abertura e tentativa antiga. Uma falha anterior à substituição permite repetir a gravação. Incerteza posterior exige reabertura e invalida a confirmação. |
@@ -450,6 +450,10 @@ O nome não prova a origem. Não ler conteúdo, seguir ligações nem remover ca
 O inventário por si só não cobre pastas que a operação desconhece após reinício, ficheiros definitivos, nomes alterados ou metadados do volume. Mantém-se a exigência de proteção externa da pasta contra mutações e montagens concorrentes.
 
 ### Reservas persistentes entre pastas
+
+Reservar uma unidade de 64 KiB antes de criar cada área de trabalho. Pré-alocar o marcador exclusivo, conferir o comprimento e a ocupação após a escrita. A restituição exige remoção observada e ausência confirmada. Uma pasta deslocada, mesmo que a limpeza administrativa seja idempotente, mantém a dívida. Uma saída de 65 537 bytes interrompida com a área aberta deixa três parcelas, uma do marcador e duas da saída.
+
+Sem `debug_assertions`, `start_guarded` recusa a entrega de caminhos antes de mudar a fila e `TaskWorkspace::output_path` recusa a criação de intermediários. Migrar os produtores para `start_custodied` e `begin_output`. O supervisor continua a precisar de acesso ao sistema de ficheiros. Nunca entregar o seu contexto ou caminhos a um processo externo. A restrição da API não confina outros escritores do volume.
 
 O [registo por instalação](../src/queue/publication_budget/ledger/installation.rs) é obrigatório para as publicações e as saídas do produtor. Antes de criar marcadores de fila, áreas ou reservas transitórias, conferir também que existe capacidade. Só em desenvolvimento (com `debug_assertions`) e sem caminho fixado, a primeira reserva cria a pasta privada `.biolab-state-v1` junto do executável e, exclusivamente nessa criação, o ficheiro `biolab-quota-v1.blq`. Uma pasta já existente sem ficheiro, um registo inválido ou a falta de permissões impedem novas escritas. Preservar a pasta ao atualizar. Não instalar em pastas partilhadas sem proteção.
 

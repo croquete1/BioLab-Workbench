@@ -388,7 +388,7 @@ fn check_quota_after_exit() {
     let original = fs::read(&ledger).unwrap();
     let mut expected = original.clone();
     let offset = expected.len() - 640;
-    expected[offset..offset + 2].fill(0xa5);
+    expected[offset..offset + 3].fill(0xa5);
     for mode in ["partial", "restart"] {
         let folder = dir.0.join(mode);
         fs::create_dir(&folder).unwrap();
@@ -434,6 +434,44 @@ fn quota_child(partial: bool) -> ! {
 #[ignore = "executado em subprocesso pelo teste de saída abrupta"]
 fn abrupt_queue_child() {
     match std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() {
+        Ok("protected") if !cfg!(debug_assertions) => {
+            use biolab_core::workspace::{TaskWorkspace, WorkspaceError};
+            let root = std::env::current_dir().unwrap();
+            let area = TaskWorkspace::create(&root, "protected").unwrap();
+            assert!(matches!(
+                area.output_path("d/out"),
+                Err(WorkspaceError::ForbiddenEntry)
+            ));
+            assert!(!area.path().join("d").exists());
+            area.finish().unwrap();
+            let mut queue = Queue::open(&root.join("queue.tsv")).unwrap();
+            queue.submit("probe", "worker").unwrap();
+            let job = queue.get(1).unwrap().clone();
+            let plan = OutputPlan::new(
+                &["data"],
+                Quota {
+                    max_files: 1,
+                    max_total_bytes: 64,
+                    max_entries: 4,
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                queue.start_guarded(&job, &root, plan),
+                Err(biolab_core::recovery::ReleaseError::Queue(
+                    QueueError::CustodyRequired
+                ))
+            ));
+            assert_eq!(queue.get(1).unwrap(), &job);
+            std::process::exit(37);
+        }
+        Ok("moved") => {
+            let root = std::env::current_dir().unwrap();
+            let area = biolab_core::workspace::TaskWorkspace::create(&root, "original").unwrap();
+            std::fs::rename(area.path(), root.join("moved")).unwrap();
+            area.finish().unwrap();
+            std::process::exit(37);
+        }
         Ok("partial") => quota_child(true),
         Ok("restart") => quota_child(false),
         Ok("1") => (),
