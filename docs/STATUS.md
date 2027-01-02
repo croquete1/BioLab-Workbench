@@ -11,6 +11,8 @@ Atualizado a 2027-01-02. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ## Fase atual: F02 — Núcleo local e isolamento
 
+F02.3 · Em `9902e0a` passaram os CI locais Windows e Linux, com 20 exclusões externas. O [PR #621](https://github.com/croquete1/BioLab-Workbench/pull/621) fixa a dívida mínima em Rust e Python e inclui a [conferência de arranque](WORKSPACE.md#conferência-de-arranque). O arranque protegido do verificador não abrange os restantes processos. Continuam pendentes o confinamento integral, volumes persistentes elegíveis, prova após reinício e revisão independente.
+
 F02.3 · Em `27c1fad` passaram Windows e os sete perfis Linux locais, com 20 exclusões externas. O [PR #621](https://github.com/croquete1/BioLab-Workbench/pull/621) exige agora [limites externos](ADR-002.md#limites-externos-de-publicação) no registo físico. Ensaios de leitura confirmaram a recusa de três tarefas em Linux e de dois processos em Win64. A primeira alteração da ordem de leitura do cgroup falhou na regressão de mudança de pertença. A ordem original foi reposta. Manter a fase aberta até haver confinamento integral, volumes elegíveis, persistência após reinício e revisão independente.
 
 F02.3 · Em `9a5177b` passou Windows. Em Linux Rust 1.90.0 o detentor de áreas terminou com 101 antes da prontidão. O diagnóstico do filho ficou retido no libtest. O [PR #621](https://github.com/croquete1/BioLab-Workbench/pull/621) conserva stderr do detentor e separa no tempo os cenários independentes de `exchange_process` que partilham a instalação Linux. Não se confirmou a causa do erro inicial. Mantêm-se o prazo, os 58 casos, os concorrentes explícitos, o saldo comum e a exigência de confirmação da saída.

@@ -101,6 +101,12 @@ fn acquire(path: &Path, bootstrap: bool) -> io::Result<Ledger> {
     }
 }
 
+fn minimum(raw: Option<&str>) -> Option<usize> {
+    let text = raw?;
+    let value = text.parse::<usize>().ok()?;
+    (value <= super::SLOTS && text == value.to_string()).then_some(value)
+}
+
 impl Domain {
     fn apply(&mut self, path: &Path, bootstrap: bool, count: usize, add: bool) -> io::Result<()> {
         if self.blocked {
@@ -117,7 +123,14 @@ impl Domain {
             self.blocked = true;
             return Err(invalid());
         }
-        if self.identity.is_some_and(|expected| identity != expected) || ledger.used < self.owned {
+        let floor = if !bootstrap && option_env!("BIOLAB_QUOTA_LEDGER_PATH").is_some() {
+            minimum(option_env!("BIOLAB_QUOTA_MINIMUM")).ok_or_else(invalid)?
+        } else {
+            0
+        };
+        if self.identity.is_some_and(|expected| identity != expected)
+            || ledger.used < floor + self.owned
+        {
             self.blocked = true;
             return Err(invalid());
         }
@@ -161,6 +174,11 @@ pub(super) fn change(count: usize, add: bool) -> bool {
 
 #[cfg(test)]
 pub(super) fn check(root: &Path) {
+    assert_eq!(minimum(Some("640")), Some(640));
+    assert_eq!(minimum(Some("0")), Some(0));
+    for raw in [None, Some("641"), Some("01"), Some("+1"), Some("")] {
+        assert_eq!(minimum(raw), None);
+    }
     let parent = root.join("domain");
     let path = parent.join("biolab-quota-v1.blq");
     assert!(select(None, false).is_err());

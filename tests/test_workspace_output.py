@@ -38,6 +38,42 @@ class InstalledOutputTests(unittest.TestCase):
         scope.start()
         self.addCleanup(scope.stop)
 
+    def test_minimum_survives_restart_and_includes_new_local_debt(self):
+        from scripts import quota_startup
+        with patch.object(output_ledger, "_policy") as select:
+            policy = select.return_value
+            policy.native_volume.return_value = ("fixed", 1, 41943040)
+            prior = self.initial[:-640] + b"\xa5" + self.initial[-639:]
+            self.ledger.write_bytes(prior)
+            raw = output_ledger.prepare_profile(self.ledger, self.root, physical=True)
+            self.profile.write_bytes(raw)
+            quota_startup.verify(False)
+            domain = output_ledger.configured_binding()
+            self.assertEqual(domain.installation.minimum, 1)
+            self.assertEqual(domain.debit(output_quota.UNIT), 1)
+            self.ledger.write_bytes(prior)
+            with self.assertRaises(OSError):
+                domain.confirm(1)
+            output_ledger._pinned = None
+            self.ledger.write_bytes(self.initial)
+            with self.assertRaises(OSError):
+                quota_startup.verify(False)
+            with self.assertRaises(OSError):
+                workspace_output.publish_new(EMPTY, self.target)
+            self.assertEqual(self.ledger.read_bytes(), self.initial)
+            self.assertFalse(self.target.exists())
+
+    def test_old_physical_profile_or_non_integer_minimum_refused(self):
+        import json
+        with patch.object(output_ledger, "_policy") as select:
+            select.return_value.native_volume.return_value = ("fixed", 1, 41943040)
+            data = json.loads(output_ledger.prepare_profile(self.ledger, self.root, physical=True))
+            for invalid in [["quota-v2", *data[1:7]], *[data[:7] + [n] for n in (False, -1, 641)]]:
+                output_ledger._pinned = None
+                self.profile.write_text(json.dumps(invalid, separators=(",", ":")), encoding="ascii")
+                with self.assertRaises(OSError):
+                    output_ledger.configured_binding()
+
     def test_rust_build_requires_pinned_physical_measurement(self):
         with patch.object(output_ledger, "_policy") as select:
             policy = select.return_value

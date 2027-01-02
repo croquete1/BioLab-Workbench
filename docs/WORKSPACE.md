@@ -91,9 +91,9 @@ O débito antecede a criação. Erros de sincronização, contenção, perda do 
 
 ### Migração para o perfil físico
 
-A CLI de preparação emite apenas `quota-v2`. Preservar o registo, o saldo e todas as identidades existentes. Recusar a migração se for necessário deslocar objetos sem reconciliação. Manter parados os produtores até haver volume e confinamento adequados. A leitura de `quota-v1` permanece para compatibilidade dos ensaios e instalações anteriores, sem qualificação física. Não instalar esse perfil como alternativa após uma recusa. O código de produção exige o perfil protegido fora do controlo do produtor.
+A CLI de preparação emite apenas `quota-v3`. A versão v2 não fixa o mínimo e é recusada. Parar todas as cópias, reconciliar o saldo com as provas independentes e gerar novamente o perfil protegido e os valores Rust sem alterar o registo. Preservar o registo, o saldo e todas as identidades existentes. Recusar a migração se for necessário deslocar objetos sem reconciliação. Manter parados os produtores até haver volume e confinamento adequados. A leitura de `quota-v1` permanece para compatibilidade dos ensaios e instalações anteriores, sem qualificação física. Não instalar esse perfil como alternativa após uma recusa. O código de produção exige o perfil protegido fora do controlo do produtor.
 
-A identidade v2 inclui o volume e a sua capacidade. Em Linux inclui também a montagem, que pode mudar após reinício. Reconciliar a ocupação e verificar a proveniência do suporte antes de preparar novamente o perfil. Nunca repor o saldo. Uma alteração de volume ou a ausência de limites impede o débito ou a confirmação. Um débito já efetuado permanece contabilizado. Ver [limites do processo](ADR-002.md).
+A identidade v3 inclui o volume, a capacidade e o mínimo reconciliado de unidades consumidas. Em Linux inclui também a montagem, que pode mudar após reinício. Reconciliar a ocupação e verificar a proveniência do suporte antes de preparar novamente o perfil. Nunca repor o saldo. Uma alteração de volume ou a ausência de limites impede o débito ou a confirmação. Um débito já efetuado permanece contabilizado. Ver [limites do processo](ADR-002.md).
 
 ## Conferência integrada
 
@@ -102,3 +102,7 @@ O auditor comum aceita `workspace-notebook`, `workspace-zip` e `workspace-fixtur
 ### Instalações com perfil físico
 
 Parar os produtores antes da atualização. Configurar os [limites externos](ADR-002.md#limites-externos-de-publicação) no ambiente protegido antes do arranque. Verificar os limites e a identidade do volume antes de retomar. Se o ambiente não os suporta, manter bloqueada a instalação sem substituir o perfil ou reiniciar o saldo.
+
+### Conferência de arranque
+
+Na instalação protegida executar `python -I -S -B -X utf8 -W error scripts/quota_startup.py`. A saída zero confirma grupo, perfil físico, leitura bloqueada do registo e saldo ainda disponível nesse instante. A opção isolada `--check-limits` só verifica o grupo. Nunca aceitar essa opção para validar o registo. Uma recusa exige conservar o domínio e reconciliar a causa. Não usar nenhum dos resultados para autorizar outro processo. Ver [âmbito do verificador](ADR-002.md#arranque-do-verificador).

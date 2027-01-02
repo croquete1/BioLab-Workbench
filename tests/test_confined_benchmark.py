@@ -157,6 +157,18 @@ class ConfinementTests(unittest.TestCase):
             self.assertEqual(volumes.call_count, 4)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
+    def test_minimum_and_process_limits_checked_before_reader_creation(self):
+        from contextlib import nullcontext
+        domain = Mock()
+        domain.confirm.side_effect = OSError
+        with patch.object(benchmark.output_ledger, "configured_binding", return_value=domain), \
+                patch.object(policy, "restrict_supervisor"), patch.object(policy, "volume", return_value=1), \
+                patch.object(benchmark, "plan", return_value=[{}] * benchmark.CASES), \
+                patch.object(benchmark.workspace_output, "temporary_inputs", side_effect=lambda _: nullcontext()), \
+                patch.object(benchmark, "_run", side_effect=AssertionError), self.assertRaises(OSError):
+            benchmark._supervise("0" * 40, volatile=False)
+        domain.confirm.assert_called_once_with(benchmark.CASES)
+
     def test_unapproved_channel_suppresses_even_the_diagnostic(self):
         with patch.object(benchmark.sys, "platform", "linux"), \
                 patch.object(policy, "check_channels", side_effect=OSError), \

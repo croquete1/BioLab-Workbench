@@ -142,8 +142,15 @@ def _supervise(revision, *, volatile):
             confirm()
             folders.append(stack.enter_context(workspace_output.temporary_inputs(files)))
         require(len(folders) == CASES)
-        result = _run(folders, revision, confirm, errors)
-    confirm()
+        def confirm_prepared():
+            confirm()
+            # Cada pasta preparada requer pelo menos uma unidade. confirm
+            # valida também a soma de todos os débitos próprios e o mínimo.
+            domain.confirm(CASES)
+
+        confirm_prepared()
+        result = _run(folders, revision, confirm_prepared, errors)
+    confirm_prepared()
     return result
 
 

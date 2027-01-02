@@ -60,7 +60,24 @@ def verify(root):
     require(result.returncode == 37 and before == ledger.read_bytes()
             and not any(approved.iterdir()), "Perfil sintético em produção")
     print("PASS recusa do perfil sintético pela biblioteca nativa de produção")
-    binaries = build_queue(["--config", "profile.release.package.biolab-native-quota.debug-assertions=true"])
+    fixture = ["--config", "profile.release.package.biolab-native-quota.debug-assertions=true"]
+    # Fixar uma unidade de dívida numa instalação descartável parada e depois
+    # simular a reposição dos bytes anteriores mantendo a identidade do ficheiro.
+    ledger.write_bytes(before[:-640] + b"\xa5" + before[-639:])
+    env.update(_build_environment(Installation(ledger, approved)))
+    require(env["BIOLAB_QUOTA_MINIMUM"] == "1", "Dívida inicial não fixada")
+    pinned = build_queue(fixture)
+    ledger.write_bytes(before)
+    result = subprocess.run(
+        [pinned["queue"], "--ignored", "--exact", "abrupt_queue_child"],
+        env=dict(env, BIOLAB_QUEUE_ABRUPT_TEST_CHILD="strict-denied", BIOLAB_QUOTA_MINIMUM="0"),
+        cwd=approved, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45,
+    )
+    require(result.returncode == 37 and before == ledger.read_bytes()
+            and not any(approved.iterdir()), "Recuo de dívida aceite")
+    print("PASS recusa da reposição do saldo abaixo do mínimo compilado")
+    env.update(_build_environment(Installation(ledger, approved)))
+    binaries = build_queue(fixture)
 
     forbidden = approved / ledger.name
     result = subprocess.run(

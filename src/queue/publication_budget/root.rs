@@ -9,6 +9,7 @@ pub(super) fn development() -> bool {
         && option_env!("BIOLAB_QUOTA_ROOT_PATH").is_none()
         && option_env!("BIOLAB_QUOTA_ROOT_ID").is_none()
         && option_env!("BIOLAB_QUOTA_VOLUME").is_none()
+        && option_env!("BIOLAB_QUOTA_MINIMUM").is_none()
 }
 
 pub(crate) fn file(path: &Path) -> bool {

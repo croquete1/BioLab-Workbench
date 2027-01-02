@@ -90,6 +90,7 @@ class Installation:
     ledger: Path
     root: Path
     physical: bool = False
+    minimum: int = 0
 
     def snapshot(self) -> tuple[bytes, bytes]:
         _require(self.ledger.name == "biolab-quota-v1.blq")
@@ -108,17 +109,18 @@ class Installation:
         binding = ["quota-v1", str(self.ledger), str(self.root),
                    _identity(parent), _identity(file), _identity(root)]
         if self.physical:
-            binding[0] = "quota-v2"
-            binding.append(_policy().native_volume(self))
+            _require(type(self.minimum) is int and 0 <= self.minimum <= _CAPACITY)
+            binding[0] = "quota-v3"
+            binding.extend((_policy().native_volume(self), self.minimum))
         profile = json.dumps(binding, separators=(",", ":")).encode("ascii")
         _require(len(profile) <= _MAX_PROFILE)
         return profile, header
 
     @contextmanager
-    def locked(self, profile: bytes) -> Iterator[tuple[int, bytes, int]]:
+    def locked(self, profile: bytes, *, readonly: bool = False) -> Iterator[tuple[int, bytes, int]]:
         expected, header = self.snapshot()
         _require(profile == expected)
-        flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
+        flags = (os.O_RDONLY if readonly else os.O_RDWR) | getattr(os, "O_BINARY", 0)
         if sys.platform == "linux":
             flags |= os.O_NOFOLLOW | os.O_NONBLOCK
         else:
@@ -147,7 +149,7 @@ class Installation:
         raw = os.read(fd, info.st_size + 1)
         cells = raw[len(header):]
         used = len(cells) - len(cells.lstrip(_USED))
-        _require(used <= _CAPACITY and raw == header + _USED * used + _FREE * (_CAPACITY - used))
+        _require(self.minimum <= used <= _CAPACITY and raw == header + _USED * used + _FREE * (_CAPACITY - used))
         return used
 
 
@@ -162,11 +164,12 @@ def _build_environment(installation: Installation) -> dict[str, str]:
     with installation.locked(profile) as (fd, header, used):
         pin = "fixture-v1"
         if installation.physical:
-            measure = json.loads(profile)[-1]
+            measure = json.loads(profile)[6]
             identity = measure[0] if sys.platform == "win32" else f"ext4:{measure[3]}"
             pin = f"{identity}|{measure[2]}"
         values = {
             "BIOLAB_QUOTA_VOLUME": pin,
+            "BIOLAB_QUOTA_MINIMUM": str(used),
             "BIOLAB_QUOTA_LEDGER_PATH": str(ledger),
             "BIOLAB_QUOTA_LEDGER_ID": header.decode("ascii").removeprefix("biolab-quota-v1 ").rstrip("\n"),
             "BIOLAB_QUOTA_ROOT_PATH": str(root),
@@ -179,8 +182,15 @@ def _build_environment(installation: Installation) -> dict[str, str]:
 def prepare_profile(ledger: Path, root: Path, *, physical: bool = False) -> bytes:
     installation = Installation(ledger, root, physical)
     profile, _ = installation.snapshot()
-    with installation.locked(profile):
-        return profile
+    with installation.locked(profile) as (fd, header, used):
+        if not physical:
+            return profile
+        data = json.loads(profile)
+        data[7] = used
+        fixed = Installation(ledger, root, True, used)
+        pinned = json.dumps(data, separators=(",", ":")).encode("ascii")
+        _require(fixed.read(fd, pinned, header) == used)
+        return pinned
 
 
 @dataclass(frozen=True)
@@ -194,7 +204,7 @@ class Binding:
         current = _pinned
         if current is None or current.profile != self.profile or current.blocked:
             raise OSError("Perfil de publicação indisponível.")
-        if used < current.owned:
+        if used < self.installation.minimum + current.owned:
             current.blocked = True
             raise OSError("Saldo incompatível com as publicações.")
         return current
@@ -252,7 +262,7 @@ def configured_binding(destination: Path | None = None) -> Binding | None:
     except RecursionError as exc:
         raise ValueError("Perfil inválido.") from exc
     _require(type(data) is list and ((len(data) == 6 and data[0] == "quota-v1")
-                                     or (len(data) == 7 and data[0] == "quota-v2"))
+                                     or (len(data) == 8 and data[0] == "quota-v3"))
              and type(data[1]) is str and type(data[2]) is str)
     if destination is not None:
         _require(data[2] == str(destination.parent))
@@ -260,7 +270,8 @@ def configured_binding(destination: Path | None = None) -> Binding | None:
         name = destination.name.lower()
         _require(not name.startswith(".biolab-") and name != "biolab-quota-v1.blq"
                  and not _temporary(name))
-    installation = Installation(Path(data[1]), Path(data[2]), data[0] == "quota-v2")
+    installation = Installation(Path(data[1]), Path(data[2]), data[0] == "quota-v3",
+                                data[7] if len(data) == 8 else 0)
     _require(installation.snapshot()[0] == profile)
     return Binding(installation, profile)
 
