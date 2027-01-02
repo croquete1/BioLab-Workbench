@@ -197,7 +197,26 @@ def check_channels():
         require(stat.S_ISFIFO(info.st_mode) or os.isatty(fd) or os.path.samestat(info, null))
 
 
-def writer_limits(*, apply=False):
+def external_limits():
+    if __package__:
+        from . import process_limits
+    else:
+        import process_limits
+    first = process_limits._linux(physical=True)
+    require(first.status == "observed" and first == process_limits._linux(physical=True))
+    values = first.values
+    require(values is not None and all(type(value) is int and value > 0
+                                       for value in values.values()))
+    require(values["cpu_quota_us"] <= values["cpu_period_us"]
+            and values["memory_max_bytes"] <= 512 << 20 and values["pids_max"] <= 2)
+
+
+def writer_limits():
+    external_limits()
+    _local_limits()
+
+
+def _local_limits(*, apply=False):
     import resource
     if not apply:
         check_channels()
@@ -221,7 +240,7 @@ def restrict_supervisor(installation, errors):
     require(sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
             and len(os.listdir("/proc/self/task")) == 1)
     check_channels()
-    writer_limits(apply=True)
+    _local_limits(apply=True)
     require(errors > 2 and os.path.samestat(os.fstat(errors), os.stat(os.devnull)))
     _closed_descriptors({0, 1, 2, errors})
     lib = c.CDLL(None, use_errno=True)
@@ -238,7 +257,7 @@ def restrict_supervisor(installation, errors):
         os.close(extra)
         raise OSError("Escrita exterior não restringida.")
     _supervisor_filter(lib)
-    writer_limits()
+    _local_limits()
     fields = status(os.getpid())
     require(fields[b"NoNewPrivs"] == [b"1"] and fields[b"Seccomp"] == [b"2"]
             and fields[b"Seccomp_filters"] == [str(before + 1).encode("ascii")])

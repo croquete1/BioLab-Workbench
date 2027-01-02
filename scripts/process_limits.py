@@ -111,15 +111,23 @@ def _limit_file(parent: int, name: str, device: int) -> bytes | None:
         return raw
 
 
-def _linux() -> Sample:
+def _linux(*, physical: bool = False) -> Sample:
     parts = _membership(_read_proc('cgroup', 4096))
+    if physical and parts:
+        raise ValueError("O escritor exige a raiz privada do cgroup.")
     with ExitStack() as stack:
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
         current = os.open(CGROUP_ROOT, flags)
         stack.callback(os.close, current)
         device = os.fstat(current).st_dev
         major, minor = os.major(device), os.minor(device)
-        mount = _check_mount(_read_proc('mountinfo', MAX_MOUNTINFO), major, minor)
+        raw = _read_proc('mountinfo', MAX_MOUNTINFO)
+        mount = _check_mount(raw, major, minor)
+        if physical:
+            rows = [line.split() for line in raw.splitlines() if b' - cgroup2 ' in line]
+            if (len(rows) != 1 or len(rows[0]) != 10 or rows[0][4] != CGROUP_ROOT
+                    or b'ro' not in rows[0][5].split(b',')):
+                raise ValueError("Montagem de controlo não exclusiva ou gravável.")
         for part in parts:
             current = os.open(part, flags, dir_fd=current)
             stack.callback(os.close, current)
@@ -127,11 +135,15 @@ def _linux() -> Sample:
                 raise ValueError('mudança de montagem')
         values = _linux_values(*(_limit_file(current, name, device)
                                  for name in ('cpu.max', 'memory.max', 'pids.max')))
+        if physical and _limit_file(current, 'memory.swap.max', device) != b'0\n':
+            raise ValueError("Swap não excluído.")
         identity = (device, os.fstat(current).st_ino, mount)
         # Os descritores podem continuar válidos depois de o processo mudar
         # de grupo. Não associar os tetos do grupo anterior ao inventário.
-        if (_membership(_read_proc('cgroup', 4096)) != parts
-                or _check_mount(_read_proc('mountinfo', MAX_MOUNTINFO), major, minor) != mount):
+        if _membership(_read_proc('cgroup', 4096)) != parts:
+            return Sample('unstable')
+        after = _read_proc('mountinfo', MAX_MOUNTINFO)
+        if _check_mount(after, major, minor) != mount or (physical and raw != after):
             return Sample('unstable')
     if all(value is None for value in values.values()):
         return Sample('unavailable', identity=identity)

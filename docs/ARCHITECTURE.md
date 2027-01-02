@@ -72,3 +72,7 @@ Verificar concorrência, cópia, formato inválido, saída abrupta a meio de uma
 ### Conferência de volume na transação Rust
 
 A [biblioteca nativa](../src/native-quota/lib.rs) consulta o objeto do registo já bloqueado. Em Linux x86-64 de 64 bits usa [fstatfs](https://man7.org/linux/man-pages/man2/statfs.2.html), os indicadores da montagem e o identificador em fdinfo. A família ext partilha um identificador, pelo que a verificação de ext4 na instalação e a proteção da montagem continuam necessárias. Em Win64 obtém o GUID pelo [identificador aberto](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfinalpathnamebyhandlew) e consulta a capacidade real da raiz. Requer Windows com GetDiskSpaceInformationW. Os dois percursos recusam mais de 40 MiB e exigem igualdade com o valor fixado. Uma falha bloqueia a transação, incluindo devoluções incertas. Mantém-se a exigência de supervisão externa dos processos, das montagens e de todos os acessos fora da fila.
+
+### Controlo externo de recursos
+
+Na [política de publicação](ADR-002.md#limites-externos-de-publicação) o sistema operativo limita o grupo. Rust e Python recusam limites ausentes, excessivos ou instáveis. O núcleo mantém a proibição de Rust inseguro. A biblioteca nativa concentra as duas consultas Win64 com comprimentos conferidos. A observação do grupo não autentica o controlador.

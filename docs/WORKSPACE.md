@@ -98,3 +98,7 @@ A identidade v2 inclui o volume e a sua capacidade. Em Linux inclui também a mo
 ## Conferência integrada
 
 O auditor comum aceita `workspace-notebook`, `workspace-zip` e `workspace-fixture`, individualmente ou misturados com os restantes tipos. O diagnóstico v7 conserva a distinção entre formato, integridade e correspondência local. Pode ser usado em `workspace_dossier --audit` sem reabrir os originais. Consultar [utilização do auditor](USO.md). Não interpreta nem publica o texto do caderno nesta conferência.
+
+### Instalações com perfil físico
+
+Parar os produtores antes da atualização. Configurar os [limites externos](ADR-002.md#limites-externos-de-publicação) no ambiente protegido antes do arranque. Verificar os limites e a identidade do volume antes de retomar. Se o ambiente não os suporta, manter bloqueada a instalação sem substituir o perfil ou reiniciar o saldo.

@@ -63,6 +63,10 @@ def native_volume(installation) -> tuple[str, int, int]:
 
 
 def writer_limits() -> None:
+    _require(_job_limits() == _job_limits())
+
+
+def _job_limits() -> tuple[bytes, bytes, bytes]:
     observed = limits._windows_job()
     _require(isinstance(observed, tuple))
     extended, rate = observed
@@ -74,3 +78,6 @@ def writer_limits() -> None:
              and 0 < basic[0] <= 90 * 10_000_000 and values["active_process_limit"] == 1
              and 0 < values["job_memory_bytes"] <= 512 << 20
              and values["cpu_mode"] == "hard_cap" and values["cpu_rate_per_10000"] <= 2500)
+    # Os contadores de I/O e os picos podem variar entre as leituras.
+    offset = limits.BASIC.size + limits.IO_COUNTERS.size
+    return extended[:limits.BASIC.size], extended[offset:offset + 16], rate

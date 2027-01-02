@@ -749,3 +749,7 @@ O núcleo compara cada par de volume e índice com o handle original. Cada um de
 Este medidor é um componente local de confiança. Nunca aceitar dados enviados por um cliente, uma cópia antiga ou a própria resposta do adaptador como medição. O contrato não autentica uma máquina externa nem substitui a qualificação do supervisor.
 
 O supervisor de confiança continua responsável pela ligação entre processo, pipes e tentativa. Um código de saída isolado, um ID coincidente noutra fila ou um relatório da CLI não provam essa ligação. A prova não transforma `ProcessCleanup` numa atestação externa nem concede direitos de execução.
+
+### Limites externos do registo físico
+
+A [política de publicação](ADR-002.md#limites-externos-de-publicação) também se aplica à biblioteca nativa de produção. Recompilar e substituir todas as cópias em conjunto, com os produtores parados. A ausência do grupo exigido impede transações no registo partilhado, mesmo com capacidade física livre. Preservar o saldo até reconciliação.

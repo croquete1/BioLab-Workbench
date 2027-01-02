@@ -207,7 +207,146 @@ pub fn matches_volume(file: &std::fs::File, pin: &str) -> bool {
     if pin == "fixture-v1" {
         return true;
     }
-    volume(file).is_some_and(|(identity, bytes)| matches_capacity(pin, &identity, bytes))
+    external_limits()
+        && volume(file).is_some_and(|(identity, bytes)| matches_capacity(pin, &identity, bytes))
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn cgroup_ceiling(cpu: &str, memory: &str, pids: &str, swap: &str) -> Option<()> {
+    fn number(raw: &str) -> Option<u64> {
+        let n = raw.parse::<u64>().ok()?;
+        (n > 0 && n.to_string() == raw).then_some(n)
+    }
+    let (quota, period) = cpu.strip_suffix('\n')?.split_once(' ')?;
+    (number(quota)? <= number(period)?
+        && number(memory.strip_suffix('\n')?)? <= 512 << 20
+        && number(pids.strip_suffix('\n')?)? <= 2
+        && swap == "0\n")
+        .then_some(())
+}
+
+#[cfg(target_os = "linux")]
+fn external_limits() -> bool {
+    use std::{fs::File, io::Read, os::unix::fs::MetadataExt};
+    fn read(path: &str, bound: u64) -> Option<String> {
+        let mut raw = String::new();
+        File::open(path)
+            .ok()?
+            .take(bound + 1)
+            .read_to_string(&mut raw)
+            .ok()?;
+        (raw.len() as u64 <= bound && raw.ends_with('\n')).then_some(raw)
+    }
+    fn observe() -> Option<(u64, u64, String, [String; 4])> {
+        const ROOT: &str = "/sys/fs/cgroup";
+        if read("/proc/self/cgroup", 4096)? != "0::/\n" {
+            return None;
+        }
+        let mount = read("/proc/self/mountinfo", 1 << 20)?;
+        let mut groups = mount.lines().filter(|row| row.contains(" - cgroup2 "));
+        let row = groups.next()?;
+        let fields: Vec<_> = row.split(' ').collect();
+        if groups.next().is_some()
+            || fields.len() != 10
+            || fields[3] != "/"
+            || fields[4] != ROOT
+            || !fields[5].split(',').any(|flag| flag == "ro")
+            || mount.lines().any(|entry| {
+                entry.split(' ').nth(4).is_some_and(|p| {
+                    p.starts_with("/sys/fs/cgroup/") || (p == ROOT && entry != row)
+                })
+            })
+        {
+            return None;
+        }
+        let root = std::fs::symlink_metadata(ROOT).ok()?;
+        // dev_t Linux codifica os primeiros oito bits do minor no byte baixo.
+        let dev = root.dev();
+        let minor = (dev & 0xff) | ((dev >> 12) & 0xfffff00);
+        let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & 0xfffff000);
+        if !root.is_dir() || fields[2] != format!("{major}:{minor}") {
+            return None;
+        }
+        let value = |name: &str| {
+            let path = format!("{ROOT}/{name}");
+            let meta = std::fs::symlink_metadata(&path).ok()?;
+            if !meta.is_file() || meta.dev() != root.dev() {
+                return None;
+            }
+            read(&path, 64)
+        };
+        let values = [
+            value("cpu.max")?,
+            value("memory.max")?,
+            value("pids.max")?,
+            value("memory.swap.max")?,
+        ];
+        cgroup_ceiling(&values[0], &values[1], &values[2], &values[3])?;
+        if read("/proc/self/cgroup", 4096)? != "0::/\n"
+            || read("/proc/self/mountinfo", 1 << 20)? != mount
+        {
+            return None;
+        }
+        Some((root.dev(), root.ino(), row.into(), values))
+    }
+    observe().is_some_and(|first| Some(first) == observe())
+}
+
+#[cfg(any(test, all(windows, target_pointer_width = "64")))]
+fn job_ceiling(raw: &[u64; 18], rate: [u32; 2]) -> bool {
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION em Win64. Sem BREAKAWAY.
+    let flags = raw[2] as u32;
+    flags & 0x220a == 0x220a
+        && flags & 0x1800 == 0
+        && (1..=900_000_000).contains(&raw[0])
+        && raw[5] as u32 == 1
+        && (1..=512 << 20).contains(&raw[15])
+        && rate[0] == 5
+        && (1..=2500).contains(&rate[1])
+}
+
+#[cfg(all(windows, target_pointer_width = "64"))]
+fn external_limits() -> bool {
+    use std::{ffi::c_void, ptr::null_mut};
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn QueryInformationJobObject(
+            job: *mut c_void,
+            kind: i32,
+            data: *mut c_void,
+            size: u32,
+            used: *mut u32,
+        ) -> i32;
+    }
+    fn observe() -> Option<([u64; 18], [u32; 2])> {
+        let mut raw = [0_u64; 18];
+        let mut rate = [0_u32; 2];
+        let mut used = 0;
+        // SAFETY: o Job corrente é consultado com NULL. Ambos os destinos têm
+        // o alinhamento e tamanho dos respetivos registos Win64 (144 e 8).
+        if unsafe {
+            QueryInformationJobObject(null_mut(), 9, raw.as_mut_ptr().cast(), 144, &mut used)
+        } == 0
+            || used != 144
+            || unsafe {
+                QueryInformationJobObject(null_mut(), 15, rate.as_mut_ptr().cast(), 8, &mut used)
+            } == 0
+            || used != 8
+            || !job_ceiling(&raw, rate)
+        {
+            return None;
+        }
+        // Picos e contadores de E/S não são limites estáveis.
+        raw[8..14].fill(0);
+        raw[16..].fill(0);
+        Some((raw, rate))
+    }
+    observe().is_some_and(|first| Some(first) == observe())
+}
+
+#[cfg(not(any(target_os = "linux", all(windows, target_pointer_width = "64"))))]
+fn external_limits() -> bool {
+    false
 }
 
 fn matches_capacity(pin: &str, identity: &str, bytes: u64) -> bool {
@@ -332,6 +471,45 @@ fn volume(_: &std::fs::File) -> Option<(String, u64)> {
 mod tests {
     use super::*;
     use std::{env, process::Command};
+
+    #[test]
+    fn external_ceilings() {
+        let valid = ["100000 100000\n", "536870912\n", "2\n", "0\n"];
+        let accepted = |v: [&str; 4]| cgroup_ceiling(v[0], v[1], v[2], v[3]).is_some();
+        assert!(accepted(valid));
+        for (i, bad) in [
+            (0, "100001 100000\n"),
+            (1, "536870913\n"),
+            (2, "3\n"),
+            (3, "1\n"),
+        ] {
+            for invalid in [bad, "max\n", "", "00\n"] {
+                let mut v = valid;
+                v[i] = invalid;
+                assert!(!accepted(v));
+            }
+        }
+        let mut job = [0; 18];
+        job[0] = 900_000_000;
+        job[2] = 0x220a;
+        job[5] = 1;
+        job[15] = 512 << 20;
+        assert!(job_ceiling(&job, [5, 2500]));
+        for (index, value) in [
+            (0, 900_000_001),
+            (2, 0x2208),
+            (2, 0x320a),
+            (2, 0x2a0a),
+            (5, 2),
+            (15, 536870913),
+        ] {
+            let mut changed = job;
+            changed[index] = value;
+            assert!(!job_ceiling(&changed, [5, 2500]));
+        }
+        assert!(!job_ceiling(&job, [5, 2501]));
+        assert!(!job_ceiling(&job, [1, 2500]));
+    }
 
     #[test]
     fn exact_volume_capacity() {

@@ -13,6 +13,42 @@ MOUNT = b"99 42 8:3 / /results rw,nosuid,nodev,noexec - ext4 /dev/test rw\n"
 
 
 class ConfinementTests(unittest.TestCase):
+    def test_cgroup_requires_stable_limits_in_private_root(self):
+        from scripts import process_limits as limits
+        mount = b"1 2 0:25 / /sys/fs/cgroup ro - cgroup2 cgroup rw\n"
+        valid = [b"100000 100000\n", b"536870912\n", b"2\n", b"0\n"]
+
+        def check(row=mount, values=valid, group=b"0::/\n", second=valid):
+            with patch.object(limits, "os") as system, \
+                    patch.object(limits, "_read_proc", side_effect=[group, row, group, row] * 2), \
+                    patch.object(limits, "_limit_file", side_effect=values + second):
+                system.major.return_value = 0
+                system.minor.return_value = 25
+                system.fstat.return_value.st_dev = 25
+                system.fstat.return_value.st_ino = 89
+                policy.external_limits()
+
+        check()
+        for row in (mount.replace(b" ro ", b" rw "), mount + mount.replace(b"cgroup ro", b"other ro")):
+            with self.assertRaises((OSError, ValueError)):
+                check(row)
+        with self.assertRaises(ValueError):
+            check(group=b"0::/nested\n")
+        for index, excess in enumerate((b"100001 100000\n", b"536870913\n", b"3\n", b"1\n")):
+            for replacement in (None, b"max\n", excess):
+                altered = valid.copy()
+                altered[index] = replacement
+                with self.assertRaises((OSError, ValueError)):
+                    check(values=altered, second=altered)
+        with self.assertRaises(OSError):
+            check(second=[b"50000 100000\n", *valid[1:]])
+
+    def test_job_changes_between_reads_are_refused(self):
+        from scripts import windows_volume as win
+        with patch.object(win, "_job_limits", side_effect=[(b"a", b"", b""), (b"b", b"", b"")]), \
+                self.assertRaises(OSError):
+            win.writer_limits()
+
     def test_ntfs_actual_capacity_excludes_caller_quota(self):
         from scripts import windows_volume as win
         space = win._Space()
