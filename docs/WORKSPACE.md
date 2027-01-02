@@ -128,3 +128,9 @@ Reservar `hardware-reports` na raiz de saída sem substituir conteúdo anterior.
 Executar `python -I -S -B -X utf8 -W error scripts/quota_startup.py --check-hardware-plan`. O plano valida as duas observações e reconstrói o ZIP em memória. Só numa instalação física autorizada substituir a opção por `--publish-hardware`. O lote contém o resumo atual com limites do processo, a comparação dos resumos de hardware, a matriz atual do catálogo e o ZIP sintético das alterações. A comparação simples não inclui limites do processo. O ZIP preserva as duas projeções com limites.
 
 Após reinício, `--audit-hardware` exige este lote e confere os demais presentes sob o mesmo bloqueio. Executar a auditoria específica de cada lote esperado para detetar uma pasta ausente. Comparar a dívida com a referência independente. A verificação local não deteta por si só perda simultânea de uma pasta e do respetivo débito. Uma recusa exige reconciliação antes de qualquer repetição.
+
+### Mínimo observado no registo
+
+Na instalação física, Python e Rust conferem sob o bloqueio do registo os ficheiros diretamente na raiz e o conteúdo de `workspace-demo`, `queue-reports` e `hardware-reports`. Cada uma dessas pastas custa uma unidade. Para cada ficheiro conta o maior valor entre comprimento e alocação, arredondado para unidades de 64 KiB, com mínimo de uma. A verificação é adicional ao mínimo protegido e à dívida própria. A devolução Rust exige saldo suficiente também depois da subtração.
+
+Parar os produtores e reconciliar os ficheiros existentes antes de atualizar ambos os componentes. Não é necessário reescrever o registo. Uma ligação transitória, uma medição incerta ou mais de 10 000 entradas por pasta podem impedir a operação. Preservar a dívida e reconciliar antes de repetir. Este mínimo não percorre outras subárvores Rust, não mede metadados do volume e nunca restitui saldo por ausência de ficheiros. A prova externa continua obrigatória.

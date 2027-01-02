@@ -1,5 +1,6 @@
 //! Cada transação conserva o bloqueio físico apenas durante a atualização.
 //! Nunca deduzir a dívida inicial a partir da pasta que vai receber a saída.
+mod retained;
 use super::{invalid, Id, Ledger};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -134,6 +135,13 @@ impl Domain {
             self.blocked = true;
             return Err(invalid());
         }
+        if !bootstrap && option_env!("BIOLAB_QUOTA_LEDGER_PATH").is_some() {
+            let root = Path::new(option_env!("BIOLAB_QUOTA_ROOT_PATH").ok_or_else(invalid)?);
+            retained::check(root, ledger.used, if add { 0 } else { count })?;
+            if !super::super::root::directory(root) {
+                return Err(invalid());
+            }
+        }
         self.identity = Some(identity);
         if count == 0 {
             return if ledger.used == super::SLOTS {
@@ -174,6 +182,7 @@ pub(super) fn change(count: usize, add: bool) -> bool {
 
 #[cfg(test)]
 pub(super) fn check(root: &Path) {
+    retained::regression(root);
     assert_eq!(minimum(Some("640")), Some(640));
     assert_eq!(minimum(Some("0")), Some(0));
     for raw in [None, Some("641"), Some("01"), Some("+1"), Some("")] {

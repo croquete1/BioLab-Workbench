@@ -11,6 +11,8 @@ Atualizado a 2027-01-02. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ## Fase atual: F02 — Núcleo local e isolamento
 
+F02.3 · Em `6ebe2d3` passaram os dois CI locais com 20 exclusões externas. O PR #621 recusa [saldo inferior aos resultados retidos](WORKSPACE.md#mínimo-observado-no-registo) antes de novos débitos Python e Rust e da devolução Rust. Ainda faltam a cobertura das restantes subárvores e processos, as provas físicas após reinício, a revisão independente e a cobertura integral.
+
 F02.3 · Em `f03d2c0` passaram os dois CI locais com 20 exclusões externas. O PR #621 inclui o arranque dos [relatórios de hardware e catálogo](WORKSPACE.md#relatórios-de-hardware-e-catálogo) e a dívida conjunta de três lotes. Mantêm-se pendentes os restantes produtores, o controlo externo dos acessos, NTFS e ext4 elegíveis, persistência após reinício, revisão independente e validação integral.
 
 F02.3 · Em `3d40484` passaram os dois CI locais com 20 exclusões externas. O PR #621 inclui agora os relatórios sintéticos da fila no arranque protegido e verifica a soma dos lotes retidos. A fila ativa, os restantes produtores, a prova após reinício em volumes elegíveis, a revisão independente e a cobertura integral continuam pendentes.

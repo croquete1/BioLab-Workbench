@@ -74,6 +74,22 @@ class WorkspaceStartupTests(unittest.TestCase):
             paths.append(path)
         return paths
 
+    def test_direct_debit_cannot_reuse_retained_units_after_restart(self):
+        startup.execute("publish-workspace")
+        direct = self.root / "other.json"
+        direct.write_bytes(b"x" * (ledger.UNIT + 1))
+        minimum = workspace.units(workspace.plan()) + 2
+        self.set_balance(minimum - 1)
+        ledger._pinned = None
+        before = self.file.read_bytes()
+        domain = ledger.configured_binding()
+        with self.assertRaises(OSError):
+            domain.debit(ledger.UNIT)
+        self.assertEqual(self.file.read_bytes(), before)
+        self.set_balance(minimum)
+        self.assertEqual(domain.debit(ledger.UNIT), 1)
+        domain.confirm(1)
+
     def test_hardware_batch_debit_and_retained_catalog(self):
         from scripts import catalog_verify, hardware_summary
 

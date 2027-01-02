@@ -10,9 +10,9 @@ import sys
 from typing import Iterator
 
 if __package__:
-    from .output_quota import UNIT, _CAPACITY, _temporary
+    from .output_quota import UNIT, _CAPACITY, _temporary, _units, Reservation
 else:
-    from output_quota import UNIT, _CAPACITY, _temporary
+    from output_quota import UNIT, _CAPACITY, _temporary, _units, Reservation
 
 _PROFILE = Path(__file__).absolute().with_name("output_profile.json")
 _MAX_PROFILE = 16384
@@ -85,6 +85,46 @@ def _policy():
     return policy
 
 
+# Pastas exclusivas dos lotes fixos. A dívida é sempre anterior ao mkdir.
+_BATCHES = ("workspace-demo", "queue-reports", "hardware-reports")
+
+
+def _retained_floor(root: Path) -> int:
+    total = 0
+    reservation = Reservation(0)
+    volume = _identity(_folder(root))[0]
+
+    def count(folder: Path, batch: bool) -> None:
+        nonlocal total
+        identity = _identity(_folder(folder))
+        _require(identity[0] == volume)
+        with os.scandir(folder) as entries:
+            for index, entry in enumerate(entries):
+                _require(index < 10_000)
+                path = folder / entry.name
+                info = path.lstat()
+                if not batch and entry.name in _BATCHES:
+                    total += 1
+                    count(path, True)
+                elif not batch and stat.S_ISDIR(info.st_mode):
+                    _check(info, True)
+                    _require(entry.name.lower() not in _BATCHES)
+                else:
+                    _check(info)
+                    _require(_identity(info)[0] == volume)
+                    size = reservation._occupied(path, info)
+                    _require(size >= 0)
+                    total += _units(max(info.st_size, size))
+                    current = path.lstat()
+                    _check(current)
+                    _require(os.path.samestat(info, current) and info.st_size == current.st_size)
+                _require(total <= _CAPACITY)
+        _require(_identity(_folder(folder)) == identity)
+
+    count(root, False)
+    return total
+
+
 @dataclass(frozen=True)
 class Installation:
     ledger: Path
@@ -150,6 +190,9 @@ class Installation:
         cells = raw[len(header):]
         used = len(cells) - len(cells.lstrip(_USED))
         _require(self.minimum <= used <= _CAPACITY and raw == header + _USED * used + _FREE * (_CAPACITY - used))
+        if self.physical:
+            _require(used >= _retained_floor(self.root))
+            _require(self.snapshot() == (profile, header))
         return used
 
 
