@@ -169,7 +169,7 @@ def _windows_values(extended: bytes, rate: bytes) -> Values:
                 active_process_limit=active if flags & ACTIVE_PROCESS else None)
 
 
-def _windows() -> Sample:
+def _windows_job() -> tuple[bytes, bytes] | Sample:
     import ctypes
     from ctypes import wintypes as wt
 
@@ -198,7 +198,14 @@ def _windows() -> Sample:
             raise ValueError('comprimento inesperado')
         return buffer.raw
 
-    values = _windows_values(read(JOB_EXTENDED, EXTENDED_SIZE), read(JOB_CPU_RATE, CPU_RATE.size))
+    return read(JOB_EXTENDED, EXTENDED_SIZE), read(JOB_CPU_RATE, CPU_RATE.size)
+
+
+def _windows() -> Sample:
+    observed = _windows_job()
+    if isinstance(observed, Sample):
+        return observed
+    values = _windows_values(*observed)
     return Sample('partial' if values['cpu_mode'] == 'other' else 'observed', values)
 
 

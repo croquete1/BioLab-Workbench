@@ -38,6 +38,38 @@ class InstalledOutputTests(unittest.TestCase):
         scope.start()
         self.addCleanup(scope.stop)
 
+    def test_physical_profile_denies_changed_volume_or_missing_process_limits(self):
+        with patch.object(output_ledger, "_policy") as select:
+            policy = select.return_value
+            policy.native_volume.return_value = ("fixed", 1, 41943040)
+            raw = output_ledger.prepare_profile(self.ledger, self.root, physical=True)
+            self.profile.write_bytes(raw)
+            self.assertTrue(output_ledger.configured_binding().installation.physical)
+            policy.native_volume.return_value = ("other", 1, 41943040)
+            with self.assertRaises(OSError):
+                workspace_output.publish_new(EMPTY, self.target)
+            policy.native_volume.return_value = ("fixed", 1, 41943040)
+            policy.writer_limits.side_effect = OSError
+            with self.assertRaises(OSError):
+                workspace_output.publish_new(EMPTY, self.target)
+            self.assertEqual(self.ledger.read_bytes(), self.initial)
+            self.assertEqual(list(self.root.iterdir()), [])
+            policy.writer_limits.side_effect = None
+            workspace_output.publish_new(EMPTY, self.target)
+            self.assertEqual(self.target.read_bytes(), EMPTY)
+            self.assertGreaterEqual(policy.writer_limits.call_count, 3)
+
+    def test_physical_profile_checks_limits_again_before_link(self):
+        with patch.object(output_ledger, "_policy") as select:
+            policy = select.return_value
+            policy.native_volume.return_value = ("fixed", 1, 41943040)
+            self.profile.write_bytes(output_ledger.prepare_profile(self.ledger, self.root, physical=True))
+            policy.writer_limits.side_effect = [None, OSError]
+            with self.assertRaises(OSError):
+                workspace_output.publish_new(EMPTY, self.target)
+            self.assertNotEqual(self.ledger.read_bytes(), self.initial)
+            self.assertEqual(list(self.root.iterdir()), [])
+
     def test_installed_benchmarks_use_only_the_bound_root_and_share_debits(self):
         from scripts import (benchmark_a2_export, benchmark_evidence_compare,
                              benchmark_exchange_log, benchmark_queue_compare,

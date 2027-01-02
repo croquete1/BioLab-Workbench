@@ -127,6 +127,7 @@ def _supervise(revision, *, volatile):
     require(suite.REVISION.fullmatch(revision))
     domain = output_ledger.configured_binding()
     original = policy.volume(domain, volatile=volatile)
+    require(volatile or domain.installation.physical)
 
     def confirm():
         require(output_ledger.configured_binding() == domain

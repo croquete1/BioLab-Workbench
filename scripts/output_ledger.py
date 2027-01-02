@@ -69,10 +69,27 @@ def _header_id(info: os.stat_result) -> str:
     return f"{dev:016x} {ino:016x}"
 
 
+def _policy():
+    if sys.platform == "win32":
+        if __package__:
+            from . import windows_volume as policy
+        else:
+            import windows_volume as policy
+    elif sys.platform == "linux":
+        if __package__:
+            from . import linux_confinement as policy
+        else:
+            import linux_confinement as policy
+    else:
+        raise OSError("Sistema sem política de volume.")
+    return policy
+
+
 @dataclass(frozen=True)
 class Installation:
     ledger: Path
     root: Path
+    physical: bool = False
 
     def snapshot(self) -> tuple[bytes, bytes]:
         _require(self.ledger.name == "biolab-quota-v1.blq")
@@ -90,6 +107,9 @@ class Installation:
         header = f"biolab-quota-v1 {_header_id(parent)} {_header_id(file)}\n".encode("ascii")
         binding = ["quota-v1", str(self.ledger), str(self.root),
                    _identity(parent), _identity(file), _identity(root)]
+        if self.physical:
+            binding[0] = "quota-v2"
+            binding.append(_policy().native_volume(self))
         profile = json.dumps(binding, separators=(",", ":")).encode("ascii")
         _require(len(profile) <= _MAX_PROFILE)
         return profile, header
@@ -146,8 +166,8 @@ def rust_build_environment(ledger: Path, root: Path) -> dict[str, str]:
         return values
 
 
-def prepare_profile(ledger: Path, root: Path) -> bytes:
-    installation = Installation(ledger, root)
+def prepare_profile(ledger: Path, root: Path, *, physical: bool = False) -> bytes:
+    installation = Installation(ledger, root, physical)
     profile, _ = installation.snapshot()
     with installation.locked(profile):
         return profile
@@ -171,6 +191,8 @@ class Binding:
 
     def debit(self, charge: int) -> int:
         _require(charge > 0 and charge % UNIT == 0)
+        if self.installation.physical:
+            _policy().writer_limits()
         count = charge // UNIT
         with self.installation.locked(self.profile) as (fd, header, used):
             with _PROFILE_LOCK:
@@ -187,6 +209,8 @@ class Binding:
                 return count
 
     def confirm(self, count: int) -> None:
+        if self.installation.physical:
+            _policy().writer_limits()
         with self.installation.locked(self.profile) as (_, _, used):
             with _PROFILE_LOCK:
                 _require(0 < count <= self._balance(used).owned)
@@ -217,7 +241,8 @@ def configured_binding(destination: Path | None = None) -> Binding | None:
         data = json.loads(profile)
     except RecursionError as exc:
         raise ValueError("Perfil inválido.") from exc
-    _require(type(data) is list and len(data) == 6 and data[0] == "quota-v1"
+    _require(type(data) is list and ((len(data) == 6 and data[0] == "quota-v1")
+                                     or (len(data) == 7 and data[0] == "quota-v2"))
              and type(data[1]) is str and type(data[2]) is str)
     if destination is not None:
         _require(data[2] == str(destination.parent))
@@ -225,7 +250,7 @@ def configured_binding(destination: Path | None = None) -> Binding | None:
         name = destination.name.lower()
         _require(not name.startswith(".biolab-") and name != "biolab-quota-v1.blq"
                  and not _temporary(name))
-    installation = Installation(Path(data[1]), Path(data[2]))
+    installation = Installation(Path(data[1]), Path(data[2]), data[0] == "quota-v2")
     _require(installation.snapshot()[0] == profile)
     return Binding(installation, profile)
 
@@ -241,6 +266,6 @@ if __name__ == "__main__":
             from .cli_exit import write_complete
         else:
             from cli_exit import write_complete
-        write_complete(sys.stdout.buffer, prepare_profile(Path(sys.argv[1]), Path(sys.argv[2])) + b"\n")
-    except (OSError, ValueError):
+        write_complete(sys.stdout.buffer, prepare_profile(Path(sys.argv[1]), Path(sys.argv[2]), physical=True) + b"\n")
+    except (OSError, ValueError, ImportError, KeyError):
         sys.exit("Não foi possível preparar o perfil.")

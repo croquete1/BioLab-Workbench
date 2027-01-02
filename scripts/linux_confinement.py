@@ -7,7 +7,10 @@ import socket
 import stat
 import sys
 
-from .output_quota import UNIT, _CAPACITY
+if __package__:
+    from .output_quota import UNIT, _CAPACITY
+else:
+    from output_quota import UNIT, _CAPACITY
 
 MAX_VOLUME = UNIT * _CAPACITY
 MOUNT_LIMIT = 1024 * 1024
@@ -57,12 +60,18 @@ def _process_identity(fields):
 
 
 def volume(domain, *, volatile=False):
-    require(sys.platform == "linux" and os.uname().machine == "x86_64"
-            and sys.byteorder == "little" and c.sizeof(c.c_void_p) == 8
-            and os.geteuid() != 0 and domain is not None)
-    _process_identity(status(os.getpid()))
+    require(sys.platform == "linux" and domain is not None and os.geteuid() != 0)
     installation = domain.installation
     require(installation.snapshot()[0] == domain.profile)
+    identity = native_volume(installation, volatile=volatile)
+    require(installation.snapshot()[0] == domain.profile)
+    return identity
+
+
+def native_volume(installation, *, volatile=False):
+    require(sys.platform == "linux" and os.uname().machine == "x86_64"
+            and sys.byteorder == "little" and c.sizeof(c.c_void_p) == 8)
+    _process_identity(status(os.getpid()))
     mount = installation.ledger.parent
     require(installation.root.parent == mount and mount != mount.parent)
     for path in (mount, installation.root, installation.ledger):
@@ -78,7 +87,6 @@ def volume(domain, *, volatile=False):
     stats = os.statvfs(mount)
     total = stats.f_blocks * stats.f_frsize
     require(0 < total <= MAX_VOLUME and stats.f_frsize > 0)
-    require(installation.snapshot()[0] == domain.profile)
     return info.st_dev, info.st_ino, total, mount_id
 
 
@@ -189,11 +197,31 @@ def check_channels():
         require(stat.S_ISFIFO(info.st_mode) or os.isatty(fd) or os.path.samestat(info, null))
 
 
+def writer_limits(*, apply=False):
+    import resource
+    if not apply:
+        check_channels()
+        fields = status(os.getpid())
+        require(fields[b"NoNewPrivs"] == [b"1"] and fields[b"Seccomp"] == [b"2"])
+    # Uma reserva nativa por unidade em simultâneo e 32 canais de controlo.
+    for kind, maximum in ((resource.RLIMIT_AS, 512 << 20), (resource.RLIMIT_CPU, 90),
+                          (resource.RLIMIT_CORE, 0), (resource.RLIMIT_FSIZE, 32 << 20),
+                          (resource.RLIMIT_NOFILE, 306 + 32)):
+        soft, hard = resource.getrlimit(kind)
+        if apply:
+            limit = min(v for v in (maximum, soft, hard) if v != resource.RLIM_INFINITY)
+            resource.setrlimit(kind, (limit, limit))
+            require(resource.getrlimit(kind) == (limit, limit))
+        else:
+            require(0 <= soft <= hard <= maximum)
+
+
 def restrict_supervisor(installation, errors):
     """Aplicar só no processo dedicado. A política persiste até à saída."""
     require(sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
             and len(os.listdir("/proc/self/task")) == 1)
     check_channels()
+    writer_limits(apply=True)
     require(errors > 2 and os.path.samestat(os.fstat(errors), os.stat(os.devnull)))
     _closed_descriptors({0, 1, 2, errors})
     lib = c.CDLL(None, use_errno=True)
@@ -210,6 +238,7 @@ def restrict_supervisor(installation, errors):
         os.close(extra)
         raise OSError("Escrita exterior não restringida.")
     _supervisor_filter(lib)
+    writer_limits()
     fields = status(os.getpid())
     require(fields[b"NoNewPrivs"] == [b"1"] and fields[b"Seccomp"] == [b"2"]
             and fields[b"Seccomp_filters"] == [str(before + 1).encode("ascii")])

@@ -13,6 +13,42 @@ MOUNT = b"99 42 8:3 / /results rw,nosuid,nodev,noexec - ext4 /dev/test rw\n"
 
 
 class ConfinementTests(unittest.TestCase):
+    def test_ntfs_actual_capacity_excludes_caller_quota(self):
+        from scripts import windows_volume as win
+        space = win._Space()
+        space.sectors, space.sector_bytes = 8, 512
+        space.actual = 10240
+        self.assertEqual(win.capacity(space), 40 << 20)
+        space.remaining[2] = 512
+        for space.actual in (0, 10241, 2 ** 64 - 1):
+            with self.assertRaises(OSError):
+                win.capacity(space)
+        space.actual, space.sectors = 10, 3
+        with self.assertRaises(OSError):
+            win.capacity(space)
+
+    def test_windows_job_requires_all_limits_and_no_breakaway(self):
+        from scripts import windows_volume as win
+        limits = win.limits
+
+        def check(flags=0x220a, cpu=900000000, processes=1, memory=512 << 20, rate=2500):
+            basic = limits.BASIC.pack(cpu, 0, flags, 0, 0, processes, 0, 0, 0)
+            raw = basic + bytes(limits.IO_COUNTERS.size) + limits.MEMORY.pack(0, memory, 0, 0)
+            with patch.object(limits, "_windows_job", return_value=(raw, limits.CPU_RATE.pack(5, rate))):
+                win.writer_limits()
+
+        check()
+        for flags in (0x2208, 0x2202, 0x200a, 0x20a, 0x2a0a, 0x320a):
+            with self.assertRaises(OSError):
+                check(flags)
+        for kwargs in (dict(cpu=900000001), dict(cpu=0), dict(processes=2),
+                       dict(memory=(512 << 20) + 1), dict(rate=2501)):
+            with self.assertRaises(OSError):
+                check(**kwargs)
+        with patch.object(limits, "_windows_job", return_value=limits.Sample("no_job")), \
+                self.assertRaises(OSError):
+            win.writer_limits()
+
     def test_exact_mount_excludes_nested_aliases_and_partial_records(self):
         def read(raw):
             return policy.mount_identity(raw, PurePosixPath("/results"), b"8:3")

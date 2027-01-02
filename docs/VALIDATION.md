@@ -242,3 +242,9 @@ A evidência limita-se à árvore AX computada pelo Chromium da fixture sintéti
 ## Contenção entre processos na F02.3
 
 Em ambiente descartável sem outras filas, compilar com `rustc --edition 2021 --test src/native-quota/lib.rs -o quota-check` e executar o binário de teste. O pai retém 639 das 640 unidades de publicação e 31 das 32 extensões. O filho deve falhar ao pedir duas, obter apenas uma de cada tipo e sair com código 73 sem executar Drop. O pai confirma a recuperação das duas parcelas e a disponibilidade integral depois do fecho. A prova mede reservas, não bytes escritos. Em NTFS testar em separado um ficheiro vazio com 0, 64, 68 e 128 KiB atribuídos contra uma reserva de 64 KiB. Apenas as duas primeiras medições podem passar.
+
+## Perfil físico v2 e limites de escrita
+
+Executar `python -B -X utf8 -W error -m unittest tests.test_workspace_output tests.test_confined_benchmark tests.test_process_limits`. Exigir recusa por alteração de volume, ausência de limites, quebra de limites depois do débito, volume excessivo e Job incompleto. O saldo incerto permanece debitado. Em Linux repetir a medição descartável e verificar a recusa da preparação v2 em tmpfs antes de qualquer escrita.
+
+Em Win64 consultar apenas volumes de ensaio autorizados. Confirmar a recusa quando a capacidade real excede 40 MiB mesmo com menos espaço livre. Num processo sintético descartável aguardar a associação ao Job externo antes da leitura, conferir os limites e exigir saída zero. Não atribuir ao ensaio de leitura a prova de confinamento integral. Para qualificar a instalação falta repetir os percursos positivos nos volumes dedicados, reiniciar e confirmar continuidade do saldo com observação independente.
