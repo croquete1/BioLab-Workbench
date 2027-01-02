@@ -131,8 +131,13 @@ impl SimpleFile {
         }
         self.verify(path, lock)?;
         let bytes = Box::from(text.as_bytes());
-        let (file, original) =
-            replace_file(path, text, create_exclusive, |_| self.verify(path, lock))?;
+        let (file, original) = replace_file(
+            path,
+            text,
+            self.document.as_ref().map(|doc| doc.bytes.len()),
+            create_exclusive,
+            |_| self.verify(path, lock),
+        )?;
         self.document = Some(Document {
             file,
             bytes,

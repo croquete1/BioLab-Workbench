@@ -1,7 +1,7 @@
 """Áreas próprias da integração e prova de ocupação pelos dois escritores."""
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
 import errno
@@ -37,6 +37,7 @@ class Snapshot:
     root: Identity
     ids: tuple[Identity, ...]
     contents: tuple[bytes, bytes, bytes]
+    allocated: tuple[int, ...]
 
     @property
     def pair(self) -> bytes:
@@ -47,22 +48,44 @@ def snapshot(folder: Path) -> Snapshot:
     root = _identity(folder, directory=True)
     files = [folder / name for name in RECORDS]
     ids = tuple(_identity(path, directory=False) for path in files)
-    state, record, marker = (read_regular_file(path, MAX_RECORD) for path in files)
+    require(all(volume == root[0] for volume, _ in ids))
+    with ExitStack() as stack:
+        meters = tuple(stack.enter_context(_retain_file(path, identity))
+                       for path, identity in zip(files, ids, strict=True))
+        before = tuple(meter() for meter in meters)
+        state, record, marker = (read_regular_file(path, MAX_RECORD) for path in files)
+        require(tuple(meter() for meter in meters) == before)
+        allocated = _check_records(before, (state, record, marker))
     require(len(set(ids)) == len(files) and marker == b"biolab-queue-lock\t2\n")
     require(ids == tuple(_identity(path, directory=False) for path in files))
     require(b"===\n" not in state and b"===\n" not in record)
     require(_identity(folder, directory=True) == root)
-    return Snapshot(root, ids, (state, record, marker))
+    return Snapshot(root, ids, (state, record, marker), allocated)
+
+
+def _check_records(samples: tuple[tuple[int, int], ...], contents: tuple[bytes, ...]) -> tuple[int, ...]:
+    require(len(samples) == len(contents) == len(RECORDS))
+    for (length, allocated), data in zip(samples, contents, strict=True):
+        require(type(length) is int and length == len(data) <= MAX_RECORD)
+        require(type(allocated) is int and 0 <= allocated <= MAX_RECORD)
+    return tuple(size for _, size in samples)
 
 
 @contextmanager
-def _retain_file(path: Path, expected: Identity) -> Iterator[None]:
+def _retain_file(
+    path: Path, expected: Identity, *, retained: bool = False,
+) -> Iterator[Callable[[], tuple[int, int]]]:
     if sys.platform == "linux":
         handle = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
         try:
-            info = os.fstat(handle)
-            require((info.st_dev, info.st_ino) == expected)
-            yield
+            def measure(*, replaced: bool = False) -> tuple[int, int]:
+                info = os.fstat(handle)
+                require(stat.S_ISREG(info.st_mode) and (info.st_nlink == 1 or (replaced and info.st_nlink == 0)))
+                require((info.st_dev, info.st_ino) == expected)
+                return info.st_size, info.st_blocks * 512
+
+            measure()
+            yield lambda: measure(replaced=retained)
         finally:
             os.close(handle)
     else:
@@ -79,8 +102,19 @@ def _retain_file(path: Path, expected: Identity) -> Iterator[None]:
             raise ctypes.WinError(ctypes.get_last_error())
         try:
             require(not os.get_handle_inheritable(handle))
-            require(observe_slots._identity(kernel, handle, directory=False, full_serial=True) == expected)
-            yield
+
+            def measure_windows() -> tuple[int, int]:
+                require(observe_slots._identity(kernel, handle, directory=False, full_serial=True) == expected)
+                return files.publication_size(kernel, handle)
+
+            measure_windows()
+
+            def measure_retained() -> tuple[int, int]:
+                # O mesmo identificador continua aberto após a remoção do nome.
+                info = files._standard(kernel, handle, retained=True)
+                return info.length, info.allocation
+
+            yield measure_retained if retained else measure_windows
         finally:
             files._check(kernel.CloseHandle(handle))
 
@@ -90,12 +124,20 @@ def retain(folder: Path, original: Snapshot) -> Iterator[None]:
     # Impedir a reutilização dos índices durante as duas substituições
     # atómicas do registo. O marcador de exclusão fica para o dono.
     with ExitStack() as stack:
-        for index in (0, 1):
-            stack.enter_context(_retain_file(folder / RECORDS[index], original.ids[index]))
+        meters = tuple(
+            stack.enter_context(_retain_file(folder / RECORDS[i], original.ids[i], retained=True))
+            for i in (0, 1)
+        )
         require(original == snapshot(folder))
         yield
         current = snapshot(folder)
         require(current.root == original.root)
+        require(current.allocated[2] == original.allocated[2])
+        # Os dois nomes substituídos continuam retidos. Contar o marcador uma vez.
+        retained = tuple(meter() for meter in meters)
+        for i, (length, allocated) in enumerate(retained):
+            require(length == len(original.contents[i]) and allocated == original.allocated[i])
+        require(sum(size for _, size in retained) + sum(current.allocated) <= 5 * MAX_RECORD)
         require(not set(original.ids[:2]) & set(current.ids[:2]) and original.ids[2] == current.ids[2])
 
 
@@ -194,6 +236,7 @@ class Site:
     contender: Path | None
     volume: Volume | None
     root: Identity
+    check_trees: Callable[[], None]
     approved: Snapshot | None = None
     occupied: Occupancy | None = None
 
@@ -217,17 +260,22 @@ class Site:
         return result
 
     def full(self) -> None:
+        self.check_trees()
         if self.contender is not None:
             with self._storage_volume(0):
                 before = self._measure(1)
                 require(self.occupied is None or self.occupied == before)
+                self.check_trees()
                 _compete(self.contender, occupied=True)
             require(self._measure(1) == before)
+            self.check_trees()
             self.occupied = before
         elif self.storage == TMPFS / "shared":
             _tmpfs(0)
+            self.check_trees()
 
     def held(self) -> None:
+        self.check_trees()
         # A extensão de entrega saiu com o supervisor. As 31 da fila
         # continuam reservadas até o dono sair, sem admissão concorrente.
         if self.contender is not None:
@@ -235,22 +283,27 @@ class Site:
             remaining = Occupancy(self.occupied.slots, None)
             with self._storage_volume(SIZE):
                 require(self._measure(0) == remaining)
+                self.check_trees()
                 _compete(self.contender, occupied=True)
             require(self._measure(0) == remaining)
         elif self.storage == TMPFS / "shared":
             require(not os.listdir(self.storage / "delivery"))
             _tmpfs(SIZE)
+        self.check_trees()
 
     def empty(self) -> None:
+        self.check_trees()
         require(set(os.listdir(self.storage)) == {"slots", "delivery"})
         require(not os.listdir(self.storage / "slots") and not os.listdir(self.storage / "delivery"))
         if self.contender is not None:
             with self._storage_volume(CAPACITY):
                 if self.volume:
                     self.volume.check(expected_free=CAPACITY)
+                self.check_trees()
                 _compete(self.contender, occupied=False)
         elif self.storage == TMPFS / "shared":
             _tmpfs(CAPACITY)
+        self.check_trees()
 
     def confirm_records(self, expected: Snapshot) -> None:
         self.approved = None
@@ -266,18 +319,24 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
     with ExitStack() as stack:
         owned: dict[Path, Identity] = {}
 
+        def check_parent(path: Path) -> None:
+            if path.parent in owned:
+                check_chain(path.parent)
+            elif volume is not None and path.parent == volume.folder:
+                # A raiz externa nunca pertence à lista de remoção.
+                volume.check_folder()
+
         def check_chain(path: Path) -> None:
             # Mover os filhos originais para outra raiz conserva os seus índices.
             # Conferir primeiro os antecessores criados por esta prova.
-            if path.parent in owned:
-                check_chain(path.parent)
+            check_parent(path)
             require(_identity(path, directory=True) == owned[path])
 
         def own(path: Path, *, new: bool = True) -> Path:
-            if path.parent in owned:
-                check_chain(path.parent)
+            check_parent(path)
             if new:
                 path.mkdir(mode=0o700)
+                check_parent(path)
             owned[path] = _identity(path, directory=True)
 
             def release(error_type, error, traceback) -> None:
@@ -302,7 +361,21 @@ def area(*, tmpfs: bool, volume: Volume | None = None) -> Iterator[Site]:
         parent = folder if volume is None else volume.folder
         storage = TMPFS / "shared" if tmpfs else tree(parent, "shared")
         contender = tree(own(parent / "contender"), "shared") if sys.platform == "win32" else None
-        site = Site(folder, storage, contender, volume, owned[folder])
+
+        # As pastas fornecidas pelo ensaio Linux são observadas, nunca
+        # adicionadas à lista de remoção. Fixar também os antecessores.
+        observed = {
+            path: _identity(path, directory=True)
+            for path in ((TMPFS, storage, storage / "slots", storage / "delivery") if tmpfs else ())
+        }
+
+        def check_trees() -> None:
+            if volume is not None:
+                volume.check_folder()
+            for path, expected in (*owned.items(), *observed.items()):
+                require(_identity(path, directory=True) == expected)
+
+        site = Site(folder, storage, contender, volume, owned[folder], check_trees)
         site.empty()
         try:
             yield site

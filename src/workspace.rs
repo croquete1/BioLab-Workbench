@@ -11,6 +11,7 @@ mod creation;
 pub(crate) mod inventory;
 mod reference;
 mod removal;
+pub(crate) mod retention;
 mod writing;
 
 pub use inventory::{
@@ -57,21 +58,10 @@ pub struct OutputPlan {
     files: BTreeSet<String>,
     directories: BTreeSet<String>,
     quota: Quota,
-    retain_bytes: bool,
+    retention: Option<retention::Reservation>,
 }
 
 impl OutputPlan {
-    pub(crate) fn retain_bytes_within(
-        &mut self,
-        remaining: &mut u64,
-    ) -> Result<(), WorkspaceError> {
-        *remaining = remaining
-            .checked_sub(self.quota.max_total_bytes)
-            .ok_or(WorkspaceError::QuotaExceeded)?;
-        self.retain_bytes = true;
-        Ok(())
-    }
-
     pub(crate) fn allows(&self, relative: &str) -> bool {
         self.files.contains(relative)
     }
@@ -99,7 +89,7 @@ impl OutputPlan {
             files,
             directories,
             quota,
-            retain_bytes: false,
+            retention: None,
         })
     }
 }
@@ -270,6 +260,7 @@ pub struct TaskWorkspace {
     path: PathBuf,
     identity: Identity,
     cleanup: Cleanup,
+    marker_charge: Option<creation::MarkerCharge>,
 }
 
 impl TaskWorkspace {
@@ -281,6 +272,9 @@ impl TaskWorkspace {
     }
 
     fn prepare(root: &Path, task_id: &str) -> Result<Self, WorkspaceError> {
+        if !crate::queue::publication_budget::root::directory(root) {
+            return Err(WorkspaceError::InvalidRoot);
+        }
         if !valid_task_id(task_id) {
             return Err(WorkspaceError::InvalidTaskId);
         }
@@ -290,10 +284,11 @@ impl TaskWorkspace {
             return Err(WorkspaceError::InvalidRoot);
         }
         let root = fs::canonicalize(root).map_err(|_| WorkspaceError::InvalidRoot)?;
+        let charge = creation::MarkerCharge::reserve()?;
         for _ in 0..CREATE_ATTEMPTS {
             let path = root.join(format!("{task_id}-{}", unique_suffix()));
             match create_private_dir(&path) {
-                Ok(()) => return creation::initialize(root, path, unique_suffix()),
+                Ok(()) => return creation::initialize(root, path, unique_suffix(), charge),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error.into()),
             }
@@ -331,6 +326,10 @@ impl TaskWorkspace {
             return Err(WorkspaceError::IdentityChanged);
         }
         let parts = parse_output_path(relative)?;
+        // Em produção a entrega ocorre por bytes sob custódia.
+        if !cfg!(debug_assertions) {
+            return Err(WorkspaceError::ForbiddenEntry);
+        }
         self.verify_identity()?;
         let mut path = self.path.clone();
         for directory in &parts[..parts.len() - 1] {
@@ -420,6 +419,7 @@ impl TaskWorkspace {
     }
 
     fn read_marker(&self) -> Result<Vec<u8>, WorkspaceError> {
+        self.verify_location()?;
         let metadata = match fs::symlink_metadata(&self.path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -504,6 +504,9 @@ impl TaskWorkspace {
         // try_exists seguiria uma ligação pendente criada no mesmo caminho.
         match fs::symlink_metadata(&self.path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if let Some(mut charge) = self.marker_charge.take() {
+                    charge.0.confirm_removed();
+                }
                 self.cleanup = Cleanup::Removed;
                 Ok(())
             }
@@ -512,6 +515,9 @@ impl TaskWorkspace {
     }
 
     fn verify_location(&self) -> Result<(), WorkspaceError> {
+        if !crate::queue::publication_budget::root::directory(&self.root) {
+            return Err(WorkspaceError::InvalidRoot);
+        }
         // Só remover se ainda for um diretório real, filho direto da raiz canónica.
         if self.path.parent() != Some(self.root.as_path())
             || self
@@ -528,19 +534,23 @@ impl TaskWorkspace {
         if self.cleanup == Cleanup::Removed {
             return Ok(());
         }
+        let automatic = self.cleanup == Cleanup::Automatic;
+        // Uma recusa ou remoção parcial termina a tentativa. Drop não
+        // pode tomar uma nova decisão depois de finish devolver um erro.
+        self.cleanup = Cleanup::RemovalUnconfirmed;
         self.verify_location()?;
         match self.verify_identity() {
             Ok(()) => {
                 // remove_dir_all da std não segue ligações simbólicas (desde Rust 1.58.1), mas
                 // não promete parar em pontos de montagem: recusar antes de apagar.
-                if foreign_device_below(&self.path, self.device())? {
-                    return Err(WorkspaceError::ForbiddenEntry);
-                }
-                fs::remove_dir_all(&self.path)?
+                check_cleanup_tree(&self.path, self.device(), MAX_WORKSPACE_SCAN_ENTRIES)?;
+                self.verify_identity()?;
+                fs::remove_dir_all(&self.path)?;
+                return self.confirm_absence();
             }
             // A ausência prévia pode ser uma deslocação. Só a limpeza
             // administrativa, que não produz confirmação, é idempotente.
-            Err(WorkspaceError::Missing) if self.cleanup == Cleanup::Automatic => {}
+            Err(WorkspaceError::Missing) if automatic => {}
             // Identidade não confirmada: situação ambígua, não apagar nada.
             Err(error) => return Err(error),
         }
@@ -673,26 +683,31 @@ fn device_of(_: &fs::Metadata) -> Option<u64> {
     None
 }
 
-/// Percorre a árvore (iterativamente, sem seguir ligações nem reparse points) e indica se
-/// alguma entrada está noutro dispositivo. Usado antes de `remove_dir_all`.
-fn foreign_device_below(root: &Path, device: Option<u64>) -> io::Result<bool> {
-    if device.is_none() {
-        return Ok(false);
-    }
+/// Contar toda a árvore, incluindo o marcador, antes da primeira remoção.
+/// Em Windows também há um limite, mesmo sem st_dev.
+fn check_cleanup_tree(
+    root: &Path,
+    device: Option<u64>,
+    mut remaining: usize,
+) -> Result<(), WorkspaceError> {
     let mut pending = vec![root.to_owned()];
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(&directory)? {
-            let path = entry?.path();
+            let entry = entry?;
+            remaining = remaining
+                .checked_sub(1)
+                .ok_or(WorkspaceError::TooManyEntries)?;
+            let path = entry.path();
             let metadata = fs::symlink_metadata(&path)?;
             if !same_device(device, &metadata) {
-                return Ok(true);
+                return Err(WorkspaceError::ForbiddenEntry);
             }
             if is_real_dir(&metadata) {
                 pending.push(path);
             }
         }
     }
-    Ok(false)
+    Ok(())
 }
 
 /// Soma com verificação: excesso aritmético ou acima do limite falham fechados.
@@ -887,8 +902,11 @@ mod tests {
         let real = fs::symlink_metadata(&directory).unwrap().dev();
         let other = Some(real.wrapping_add(1));
 
-        assert!(!foreign_device_below(&directory, Some(real)).unwrap());
-        assert!(foreign_device_below(&directory, other).unwrap());
+        check_cleanup_tree(&directory, Some(real), 2).unwrap();
+        assert!(matches!(
+            check_cleanup_tree(&directory, other, 2),
+            Err(WorkspaceError::ForbiddenEntry)
+        ));
         let quota = Quota {
             max_files: 8,
             max_total_bytes: 64,
@@ -909,6 +927,44 @@ mod tests {
         assert_eq!(walk(Some(real)).unwrap(), 1);
         assert!(matches!(walk(other), Err(WorkspaceError::ForbiddenEntry)));
         fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn cleanup_budget_counts_marker_and_nested_entries_before_deleting() {
+        let work = TaskWorkspace::create(&std::env::temp_dir(), "bounded-cleanup").unwrap();
+        let child = work.path().join("child");
+        fs::create_dir(&child).unwrap();
+        fs::write(child.join("out"), b"keep").unwrap();
+        for device in [None, work.device()] {
+            for limit in 0..3 {
+                assert!(matches!(
+                    check_cleanup_tree(work.path(), device, limit),
+                    Err(WorkspaceError::TooManyEntries)
+                ));
+            }
+            check_cleanup_tree(work.path(), device, 3).unwrap();
+        }
+        assert_eq!(fs::read(child.join("out")).unwrap(), b"keep");
+        work.finish().unwrap();
+    }
+
+    #[test]
+    fn failed_removal_is_not_retried_by_drop() {
+        let mut work = TaskWorkspace::create(&std::env::temp_dir(), "single-cleanup").unwrap();
+        let path = work.path().to_owned();
+        let marker = path.join(OWNER_MARKER);
+        let token = fs::read(&marker).unwrap();
+        fs::write(&marker, b"changed").unwrap();
+        assert!(matches!(
+            work.remove(),
+            Err(WorkspaceError::IdentityChanged)
+        ));
+        fs::write(&marker, token).unwrap();
+        work.verify_identity().unwrap();
+        drop(work);
+        assert!(marker.is_file());
+        fs::remove_file(marker).unwrap();
+        fs::remove_dir(path).unwrap();
     }
 
     #[test]

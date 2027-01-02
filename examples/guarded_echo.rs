@@ -18,7 +18,7 @@ const REFUSED: u8 = 24;
 const UNCONFIRMED: u8 = 26;
 const WITNESS_LOST: u8 = 28;
 const CONTROLLER_LOST: u8 = 29;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 const VOLUME_REFUSED: u8 = 30;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -129,20 +129,55 @@ impl Drop for Witness {
     }
 }
 
-fn deliver(queue: &mut EchoQueue, attempt: &mut EchoAttempt, root: &Path) -> Result<u8> {
+fn deliver(
+    queue: &mut EchoQueue,
+    attempt: &mut EchoAttempt,
+    root: &Path,
+    refusal: &mut u8,
+) -> Result<u8> {
     let deadline = Instant::now() + Duration::from_secs(queue.descriptor().requirements.timeout_s);
+    *refusal = 44;
     let mut owner = Witness::launch(root)?;
     let id = owner.0.id();
+    *refusal = 45;
     let (request, mut delivery, signal) = queue.issue_delivery(attempt, &mut owner.0)?;
+    *refusal = 46;
     let message = queue.delivery_message(&request)?;
     let mut input = queue.take_delivery_input(attempt, &mut delivery, &signal, &message)?;
-    let (mut signal, mut input) = bounded(deadline, move || {
+    *refusal = 47;
+    let handshake = bounded(deadline, move || {
         input.write_all(&message)?;
         input.flush()?;
         Ok((signal.read_ready()?, input))
-    })?;
+    });
+    let (mut signal, mut input) = match handshake {
+        Ok(pair) => pair,
+        Err(error) => {
+            drop(delivery);
+            // A testemunha pode fechar o canal antes de o SO publicar a saída.
+            // Só observar a saída original e nunca prolongar o prazo da entrega.
+            if cfg!(windows) && std::env::var_os("BIOLAB_TEST_ECHO_NTFS").is_some() {
+                let end = deadline.min(Instant::now() + Duration::from_millis(100));
+                while Instant::now() < end {
+                    match owner.0.try_wait() {
+                        Ok(Some(status)) => {
+                            if let Some(code @ 51..=63) = status.code() {
+                                *refusal = code as u8;
+                            }
+                            break;
+                        }
+                        Ok(None) => std::thread::sleep(Duration::from_millis(1)),
+                        Err(_) => break,
+                    }
+                }
+            }
+            return Err(error);
+        }
+    };
+    *refusal = 48;
     notify(b"READY")?;
     notify(&id.to_be_bytes())?;
+    *refusal = REFUSED;
     let decision = bounded(deadline, || io::stdin().lock().bytes().next().transpose())?;
     let choice = match decision {
         Some(b'G') => DeliveryChoice::Continue,
@@ -265,7 +300,7 @@ fn reopen(path: &Path, root: &Path, contract: &EchoContract, deadline: Instant) 
     Ok(0)
 }
 
-fn run() -> Result<u8> {
+fn run(refusal: &mut u8) -> Result<u8> {
     require(std::env::args_os().len() == 1 && cfg!(any(windows, target_os = "linux")))?;
     let deadline = Instant::now() + Duration::from_secs(10);
     let role = bounded(deadline, byte)?;
@@ -298,19 +333,61 @@ fn run() -> Result<u8> {
         }
         contract.with_windows_meter(meter::sample)
     };
+    // Um nome abstrato local para todos os donos integrados no mesmo
+    // namespace Linux, mesmo em volumes distintos. Sem envio nem leitura.
+    // A reserva acompanha o dono, nunca o trabalhador.
+    #[cfg(target_os = "linux")]
+    let _admission = {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixDatagram};
+        let address = SocketAddr::from_abstract_name(b"biolab.f02.guarded-echo.v1")?;
+        match UnixDatagram::bind_addr(&address) {
+            Ok(lease) => lease,
+            Err(error) if error.kind() == io::ErrorKind::AddrInUse => return Ok(VOLUME_REFUSED),
+            Err(error) => return Err(error.into()),
+        }
+    };
     if role == b'R' {
         return reopen(state, &root, &contract, deadline);
     }
+    *refusal = 41;
     let mut queue = EchoQueue::create_shared(state, &root, &contract)?;
     let keys = (1..=MAX_SLOTS)
         .map(|id| format!("integrated-{id}"))
         .collect::<Vec<_>>();
+    *refusal = 42;
     let ids = queue.submit(&keys.iter().map(String::as_str).collect::<Vec<_>>())?;
-    let mut attempts = queue.start(&ids[..SHARED_QUEUE_SLOTS])?;
+    *refusal = 43;
+    let mut attempts = queue
+        .start(&ids[..SHARED_QUEUE_SLOTS])
+        .inspect_err(|error| {
+            use biolab_core::{queue::QueueError, workspace::WorkspaceError};
+            // Só o dono classifica a reserva. Não ampliar os códigos aceites do filho.
+            *refusal = match error {
+                ScratchError::Storage(WorkspaceError::QuotaExceeded) => 71,
+                ScratchError::Queue(QueueError::PublicationCapacity) => 72,
+                ScratchError::Queue(_) => 73,
+                ScratchError::Storage(WorkspaceError::Io(e))
+                    if e.kind() == io::ErrorKind::StorageFull =>
+                {
+                    74
+                }
+                ScratchError::Storage(_) => 75,
+                ScratchError::AllocationUnconfirmed => 76,
+                _ => 43,
+            };
+        })?;
     require(queue.reserved_bytes() == SHARED_QUEUE_SLOTS * SLOT_BYTES)?;
-    deliver(&mut queue, &mut attempts[0], &root)
+    deliver(&mut queue, &mut attempts[0], &root, refusal)
 }
 
 fn main() -> ExitCode {
-    ExitCode::from(run().unwrap_or(REFUSED))
+    // Só a prova NTFS distingue falhas anteriores a READY. A reabertura,
+    // a recusa de volume e a entrega iniciada mantêm os códigos originais.
+    let mut refusal = REFUSED;
+    let result = run(&mut refusal);
+    if !cfg!(windows) || std::env::var_os("BIOLAB_TEST_ECHO_NTFS").is_none() {
+        refusal = REFUSED;
+    }
+    ExitCode::from(result.unwrap_or(refusal))
 }

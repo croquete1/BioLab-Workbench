@@ -213,10 +213,10 @@ impl GuardedAttempt {
         queue: &Queue,
         mut running: Job,
         root: &Path,
-        plan: OutputPlan,
+        mut plan: OutputPlan,
     ) -> Result<Self, ReleaseError> {
         let workspace = TaskWorkspace::unpublished(root)?;
-        let custody = Custody::new(&workspace, &plan)?;
+        let custody = Custody::new(&workspace, &mut plan)?;
         // A cópia da tarefa já foi confrontada com o prefixo FIFO e o limite de tentativas.
         running.state = crate::queue::State::Running;
         running.attempts += 1;
@@ -377,6 +377,10 @@ impl Queue {
         plan: OutputPlan,
     ) -> Result<GuardedAttempt, ReleaseError> {
         self.require_legacy()?;
+        // A interface antiga entrega caminhos graváveis fora da reserva.
+        if !cfg!(debug_assertions) {
+            return Err(QueueError::CustodyRequired.into());
+        }
         if self.next_for_start()? != Some(expected) {
             return Err(ReleaseError::NotCurrentHead);
         }

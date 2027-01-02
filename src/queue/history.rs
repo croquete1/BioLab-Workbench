@@ -12,7 +12,9 @@ mod record;
 pub use capture::Capture;
 pub use chain::{review_recovery_chain, AttemptDifference, ChainRelation, ChainReview};
 pub use comparison::{ComparisonKind, HistoryChange, HistoryComparison, JobPosition};
-pub use files::{read_history_file, save_capture, save_report};
+pub use files::{
+    read_history_file, save_capture, save_capture_from, save_report, save_report_from,
+};
 pub(in crate::queue) use files::{Destination, Input};
 pub use hold::{check_recovery_hold, RecoveryHold};
 pub use inspection::{InspectedJob, PreviousName, RecoveryInspection};
@@ -32,6 +34,7 @@ use std::fmt;
 pub enum HistoryError {
     Format,
     TooLarge,
+    PublicationCapacity,
     InvalidSnapshot(usize),
     InvalidDecision(usize),
     DifferentRoot(usize),
@@ -74,6 +77,7 @@ impl fmt::Display for HistoryError {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Format => out.write_str("formato ou número de passos inválido"),
+            Self::PublicationCapacity => out.write_str("capacidade de publicação indisponível"),
             Self::TooLarge => out.write_str("histórico acima do limite"),
             Self::InvalidSnapshot(n) => write!(out, "fotografia {n} inválida"),
             Self::InvalidDecision(n) => write!(out, "seleção ou alteração inválida no passo {n}"),

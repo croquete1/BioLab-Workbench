@@ -19,7 +19,7 @@ from scripts.hardware_summary import reject_constant, unique_object
 from tests.fixtures import echo_limits as limits, echo_suite_guard as guard, process_tree
 from tests.fixtures.delivery_space import Site, area, retain, snapshot
 from tests.fixtures.delivery_tree import JobCountMismatch, WITNESS_LOST, lose_controller, observe, require_refusal
-from tests.fixtures.ntfs_probe import Unavailable, check_preparation, prepared
+from tests.fixtures.ntfs_probe import SpaceMismatch, Unavailable, check_preparation, prepared
 from tests.fixtures.echo_limits import require
 from tests.fixtures.echo_probe import CANCELLED, OWNER_LOST, REFUSED, require_descriptor
 from tests.fixtures.echo_storage import CAPACITY, MAX_SLOTS, SIZE
@@ -81,6 +81,29 @@ def _finish(child: subprocess.Popen, code: int) -> bytes:
     return bytes(data)
 
 
+def _linux_contender(binary: Path, occupied: Site) -> None:
+    from tests.fixtures.delivery_tree import VOLUME_REFUSED, _environment
+
+    require(sys.platform == "linux")
+    with area(tmpfs=False) as other:
+        require(not other.storage.samefile(occupied.storage))
+        env = _environment(other.folder, other.storage)
+        with subprocess.Popen(
+            [binary], cwd=other.folder, env=env, close_fds=True, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ) as child:
+            try:
+                write_complete(child.stdin, b"S")
+                child.stdin.close()
+                require(_finish(child, VOLUME_REFUSED) == b"")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+        other.empty()
+        require(set(os.listdir(other.folder)) == {"shared"})
+
+
 def _exercise(binary: Path, site: Site, case: Case) -> None:
     with observe(binary, site.folder, site.storage) as owner, ExitStack() as stack:
         child = owner.process
@@ -91,6 +114,9 @@ def _exercise(binary: Path, site: Site, case: Case) -> None:
         site.full()
         if case is Case.SUCCESS and site.contender is not None:
             require_refusal(binary, site.contender.parent, site.contender, busy=True)
+            site.full()
+        elif case is Case.SUCCESS and sys.platform == "linux":
+            _linux_contender(binary, site)
             site.full()
         require(child.poll() is None)
         if case is Case.LOST:
@@ -220,6 +246,20 @@ def _verify(binaries: dict[str, Path], site: Site, case: Case, *, release: bool)
         process_tree.require_no_children()
 
 
+def _owner_status(code: int) -> str:
+    # Etapas fixas de examples/guarded_echo.rs. Nunca reproduzir texto do filho.
+    stage = {
+        41: "create", 42: "submit", 43: "reserve", 44: "launch",
+        45: "issue", 46: "input", 47: "handshake", 48: "notify",
+        51: "disk_full", 52: "access", 53: "sharing", 54: "timeout",
+        55: "volume", 56: "extent", 57: "worker", 58: "job", 59: "supervisor",
+        60: "preallocate", 61: "initialize", 62: "allocation_check", 63: "growth_check",
+        71: "reserve_quota", 72: "reserve_publication", 73: "reserve_queue",
+        74: "reserve_disk_full", 75: "reserve_storage", 76: "reserve_allocation",
+    }.get(code)
+    return f" owner:{code}" + (f" stage:{stage}" if stage else "")
+
+
 def _diagnostic(error: Exception) -> str:
     """Localizar a falha no código fixo sem incluir caminhos, argumentos ou mensagens."""
     modules = {"verify_local_delivery", "delivery_space", "delivery_tree", "delivery_controller",
@@ -242,13 +282,17 @@ def _diagnostic(error: Exception) -> str:
             child = frame.f_locals.get("child")
             if isinstance(child, subprocess.Popen) and type(child.returncode) is int:
                 # O contexto já pode ter recolhido o dono durante a limpeza.
-                owner = f" owner:{child.returncode}"
+                owner = _owner_status(child.returncode)
         module = Path(frame.f_code.co_filename).stem
         if module in modules and frame.f_code.co_name != "require":
             frames.append(f"{module}:{trace.tb_lineno}")
         trace = trace.tb_next
     category = "timeout" if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) else (
         "io" if isinstance(error, OSError) else "check")
+    if isinstance(error, SpaceMismatch):
+        category = f"ntfs expected:{error.expected} free:{error.observed}"
+    if isinstance(error, OSError) and type(getattr(error, "winerror", None)) is int:
+        category += f" win32:{error.winerror}"
     if isinstance(error, BuildFailure):
         category = f"cargo:{error.code} {error.category}"
     if isinstance(error, JobCountMismatch):
@@ -320,9 +364,11 @@ if __name__ == "__main__":
         del sys.argv[1]
     try:
         exit_cli(main())
-    except Unavailable:
-        exit_cli(report_error("BLOCKED_ENVIRONMENT · Falta o volume NTFS descartável preparado.", 3))
+    except Unavailable as error:
+        exit_cli(report_error(f"BLOCKED_ENVIRONMENT · NTFS · {error.stage}", 3))
     except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         if diagnostic:
             write_complete(sys.stdout, _diagnostic(error))
+        elif "--prove-ntfs" in sys.argv[1:]:
+            write_complete(sys.stderr, _diagnostic(error))
         exit_cli(report_error("F02 sem confirmação da entrega, da quota ou da saída da árvore.", 1))

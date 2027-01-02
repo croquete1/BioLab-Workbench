@@ -1,6 +1,6 @@
 //! Reserva da verificação local. O único descritor fica no dono da fila.
 //! Nenhum método exporta um caminho ou um handle para um produtor.
-use super::SLOT_BYTES;
+use super::{budget::Charge, FileId, SLOT_BYTES};
 use crate::workspace::WorkspaceError;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, Write};
@@ -12,6 +12,9 @@ const _: () = assert!(SLOT_BYTES.is_multiple_of(PAGE.len()));
 
 pub(super) struct Slot {
     file: File,
+    // Rust fecha o ficheiro antes de devolver a parcela.
+    _charge: Charge,
+    original: FileId,
     #[cfg(windows)]
     name: String,
     reference: Box<[u8]>,
@@ -20,26 +23,58 @@ pub(super) struct Slot {
 }
 
 impl Slot {
-    pub(super) fn reserve(root: &Path, reference: &[u8]) -> Result<Self, WorkspaceError> {
+    pub(super) fn reserve(
+        root: &Path,
+        parent: FileId,
+        reference: &[u8],
+        charge: Charge,
+    ) -> Result<Self, WorkspaceError> {
+        if !crate::queue::publication_budget::root::directory(root) {
+            return Err(WorkspaceError::InvalidRoot);
+        }
         if reference.len() > SLOT_BYTES {
             return Err(WorkspaceError::QuotaExceeded);
+        }
+        if crate::workspace::directory_id(root)? != parent {
+            return Err(WorkspaceError::IdentityChanged);
         }
         #[cfg(windows)]
         let (mut file, name) = open(root)?;
         #[cfg(not(windows))]
         let mut file = open(root)?;
+        // Recusar um objeto fora do volume da abertura antes de o ampliar.
+        let original = check_extent(&file, 0)?;
+        if original.0 != parent.0
+            || original.1 == 0
+            || original == parent
+            || crate::workspace::directory_id(root)? != parent
+        {
+            return Err(WorkspaceError::IdentityChanged);
+        }
         // Em NTFS o crescimento em blocos de 4 KiB chegou a reservar
         // 128 KiB para 64 KiB. Fixar primeiro o fim e materializar todos
         // os bytes, pois set_len sozinho pode criar um ficheiro esparso.
         static INITIAL: [u8; SLOT_BYTES] = [FILL; SLOT_BYTES];
+        biolab_native_quota::prepare(&file, SLOT_BYTES)?;
         file.set_len(SLOT_BYTES as u64)?;
+        if check_extent(&file, SLOT_BYTES as u64)? != original
+            || crate::workspace::directory_id(root)? != parent
+        {
+            return Err(WorkspaceError::IdentityChanged);
+        }
         file.rewind()?;
         file.write_all(&INITIAL)?;
         file.sync_all()?;
-        check_extent(&file)?;
+        if check_extent(&file, SLOT_BYTES as u64)? != original
+            || crate::workspace::directory_id(root)? != parent
+        {
+            return Err(WorkspaceError::IdentityChanged);
+        }
         file.rewind()?;
         Ok(Self {
             file,
+            original,
+            _charge: charge,
             #[cfg(windows)]
             name,
             reference: reference.into(),
@@ -48,23 +83,11 @@ impl Slot {
         })
     }
 
-    #[cfg(unix)]
-    pub(super) fn identity(&self) -> Result<(u64, u64), WorkspaceError> {
-        use std::os::unix::fs::MetadataExt;
-        // A referência anónima tem zero ligações, ao contrário dos ficheiros
-        // de custódia com nome. Conferir sempre pelo descritor original.
-        self.check()?;
-        let info = self.file.metadata()?;
-        Ok((info.dev(), info.ino()))
-    }
-
-    #[cfg(windows)]
-    pub(super) fn identity(&self) -> Result<(u64, u64), WorkspaceError> {
-        crate::workspace::handle_id(&self.file)
-    }
-
-    pub(super) fn check(&self) -> Result<(), WorkspaceError> {
-        check_extent(&self.file)
+    pub(super) fn identity(&self) -> Result<FileId, WorkspaceError> {
+        if check_extent(&self.file, SLOT_BYTES as u64)? != self.original {
+            return Err(WorkspaceError::IdentityChanged);
+        }
+        Ok(self.original)
     }
 
     fn check_position(&mut self, expected: usize) -> Result<(), WorkspaceError> {
@@ -104,9 +127,10 @@ impl Slot {
             return Err(WorkspaceError::ContentChanged);
         }
         self.check_position(self.written)?;
+        self.identity()?;
         self.file.write_all(data)?;
         self.check_position(end)?;
-        self.check()?;
+        self.identity()?;
         self.written = end;
         self.failed = false;
         Ok(())
@@ -119,7 +143,7 @@ impl Slot {
         self.failed = true;
         self.check_position(self.written)?;
         self.file.sync_all()?;
-        self.check()?;
+        self.identity()?;
         self.file.rewind()?;
         // A reserva é física mesmo para uma entrega vazia. Os bytes não
         // usados devem manter o padrão de criação até à confirmação.
@@ -133,7 +157,7 @@ impl Slot {
             }
             expected = rest;
         }
-        self.check()?;
+        self.identity()?;
         Ok(self.written)
     }
 }
@@ -155,17 +179,17 @@ fn open(root: &Path) -> Result<File, WorkspaceError> {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn check_extent(file: &File) -> Result<(), WorkspaceError> {
+fn check_extent(file: &File, bytes: u64) -> Result<FileId, WorkspaceError> {
     use std::os::unix::fs::MetadataExt;
     let info = file.metadata()?;
     if !info.is_file()
         || info.nlink() != 0
-        || info.len() != SLOT_BYTES as u64
-        || info.blocks().checked_mul(512) != Some(SLOT_BYTES as u64)
+        || info.len() != bytes
+        || info.blocks().checked_mul(512) != Some(bytes)
     {
         return Err(WorkspaceError::IdentityChanged);
     }
-    Ok(())
+    Ok((info.dev(), info.ino()))
 }
 
 #[cfg(windows)]
@@ -190,18 +214,18 @@ pub(super) fn temporary(path: &Path) -> Result<File, WorkspaceError> {
 }
 
 #[cfg(windows)]
-fn check_extent(file: &File) -> Result<(), WorkspaceError> {
+fn check_extent(file: &File, bytes: u64) -> Result<FileId, WorkspaceError> {
     use std::os::windows::fs::MetadataExt;
     const SPARSE_OR_COMPRESSED: u32 = 0x200 | 0x800;
     let info = file.metadata()?;
-    crate::workspace::handle_id(file)?;
     if !info.is_file()
-        || info.len() != SLOT_BYTES as u64
-        || info.file_attributes() & SPARSE_OR_COMPRESSED != 0
+        || info.len() != bytes
+        || info.file_attributes() & (SPARSE_OR_COMPRESSED | 0x400) != 0
+        || biolab_native_quota::allocation(file, bytes)? != bytes
     {
         return Err(WorkspaceError::IdentityChanged);
     }
-    Ok(())
+    crate::workspace::handle_id(file)
 }
 
 #[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
@@ -210,7 +234,7 @@ fn open(_: &Path) -> Result<File, WorkspaceError> {
 }
 
 #[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
-fn check_extent(_: &File) -> Result<(), WorkspaceError> {
+fn check_extent(_: &File, _: u64) -> Result<FileId, WorkspaceError> {
     Err(WorkspaceError::ForbiddenEntry)
 }
 
@@ -224,6 +248,60 @@ mod tests {
     use std::io::SeekFrom;
 
     #[test]
+    fn reservations_require_the_original_volume_directory_and_distinct_objects() {
+        let home = TaskWorkspace::create(&std::env::temp_dir(), "scratch-identity").unwrap();
+        let root = home.path().join("slots");
+        fs::create_dir(&root).unwrap();
+        let id = crate::workspace::directory_id(&root).unwrap();
+        for wrong in [(id.0 ^ 1, id.1), (id.0, id.1 ^ 1)] {
+            assert!(matches!(
+                Slot::reserve(&root, wrong, b"a", Charge::acquire(1).unwrap()),
+                Err(WorkspaceError::IdentityChanged)
+            ));
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        }
+        {
+            let mut first = Slot::reserve(&root, id, b"a", Charge::acquire(1).unwrap()).unwrap();
+            let mut second = Slot::reserve(&root, id, b"a", Charge::acquire(1).unwrap()).unwrap();
+            let check =
+                |slots: [&Slot; 2]| super::super::check_directory(&root, false, slots.into_iter());
+            check([&first, &second]).unwrap();
+            first.append(b"a").unwrap();
+            second.append(b"a").unwrap();
+            assert_eq!(first.verify().unwrap(), 1);
+            assert_eq!(second.verify().unwrap(), 1);
+            assert!(matches!(
+                check([&first, &first]),
+                Err(ScratchError::AllocationUnconfirmed)
+            ));
+            std::mem::swap(&mut first.file, &mut second.file);
+            assert!(matches!(
+                check([&first, &second]),
+                Err(ScratchError::Storage(WorkspaceError::IdentityChanged))
+            ));
+        }
+        {
+            let mut first = Slot::reserve(&root, id, b"a", Charge::acquire(1).unwrap()).unwrap();
+            let mut second = Slot::reserve(&root, id, b"b", Charge::acquire(1).unwrap()).unwrap();
+            std::mem::swap(&mut first.file, &mut second.file);
+            assert!(matches!(
+                first.append(b"a"),
+                Err(WorkspaceError::IdentityChanged)
+            ));
+            std::mem::swap(&mut first.file, &mut second.file);
+            assert!(matches!(
+                first.append(b"a"),
+                Err(WorkspaceError::WriteUnconfirmed)
+            ));
+            assert_eq!(second.file.stream_position().unwrap(), 0);
+            let mut byte = [0];
+            second.file.read_exact(&mut byte).unwrap();
+            assert_eq!(byte, [FILL]);
+        }
+        fs::remove_dir(&root).unwrap();
+    }
+
+    #[test]
     fn a_shorter_neighbour_blocks_every_delivery_until_reopening() {
         let home = TaskWorkspace::create(&std::env::temp_dir(), "scratch-neighbour").unwrap();
         let path = home.path().join("queue");
@@ -231,6 +309,23 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let mut store = ScratchQueue::create(&path, &root).unwrap();
         store.submit(&["running", "lost", "queued"]).unwrap();
+        // Simular uma divergência na reserva após o controlo inicial da fila.
+        let original = store.root_id;
+        let queued = fs::read(&path).unwrap();
+        store.root_id.1 ^= 1;
+        assert!(matches!(
+            store.start(&[(1, b"a")]),
+            Err(ScratchError::Storage(WorkspaceError::IdentityChanged))
+        ));
+        store.root_id = original;
+        assert!(matches!(
+            store.start(&[(1, b"a")]),
+            Err(ScratchError::Queue(QueueError::ReopenRequired))
+        ));
+        assert_eq!(store.reserved_bytes(), 0);
+        assert_eq!(fs::read(&path).unwrap(), queued);
+        drop(store);
+        let mut store = ScratchQueue::open(&path, &root).unwrap();
         let items = store.start(&[(1, b"a"), (2, b"b")]).unwrap();
         let before = fs::read(&path).unwrap();
         let shortened = &store.slots[&2].file;

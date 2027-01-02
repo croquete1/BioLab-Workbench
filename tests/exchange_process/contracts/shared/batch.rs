@@ -1,7 +1,7 @@
 //! Uma testemunha de saída não cobre as outras 30 reservas perdidas.
 use super::{
     contract, create, data, kill_storage, live, measure, open, prepare, receive, receive_end,
-    shared_witness, start_owner, AttemptId, Store, CASE, EMPTY, SHARED_QUEUE_SLOTS, SLOT_BYTES,
+    shared_witness, start_owner, AttemptId, Store, EMPTY, SHARED_QUEUE_SLOTS, SLOT_BYTES,
 };
 use biolab_core::queue::scratch::{
     check_recovery_decision, DecisionCounts, RecoveryAction, RecoveryItem, RecoveryMatch,
@@ -37,6 +37,7 @@ fn plan(store: &Store, items: &[RecoveryItem]) -> RecoveryPlan {
 
 #[test]
 fn one_live_witness_settles_only_its_attempt_after_losing_all_shared_reservations() {
+    let capacity = crate::contracts::disposable::schedule::full();
     let store = prepare(true);
     let mut initial = create(&store);
     let other = initial.submit(&["unrelated"]).unwrap()[0];
@@ -45,7 +46,7 @@ fn one_live_witness_settles_only_its_attempt_after_losing_all_shared_reservation
     let mut input = child.stdin.take().unwrap();
     let (mut watch, signal) = initial.watch_next(1, child).unwrap();
     drop(initial);
-    let (mut owner, message) = start_owner(CASE, store.queue.parent().unwrap());
+    let (mut owner, message) = start_owner(&capacity, store.queue.parent().unwrap());
     input.write_all(&message).unwrap();
     input.flush().unwrap();
     let mut signal = receive("entrega partilhada", move || signal.read_ready());
@@ -160,6 +161,7 @@ fn one_live_witness_settles_only_its_attempt_after_losing_all_shared_reservation
 
 #[test]
 fn shared_retry_requires_the_original_parent_even_when_both_subdirectories_move_together() {
+    let _capacity = crate::contracts::disposable::capacity();
     use std::fs;
     let store = prepare(false);
     let mut queue = create(&store);
@@ -230,6 +232,7 @@ fn shared_retry_requires_the_original_parent_even_when_both_subdirectories_move_
 
 #[test]
 fn cancelled_waiting_prefix_keeps_only_the_watched_retry_for_a_new_review() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let _active = queue.start(&[1, 2, 3]).unwrap();

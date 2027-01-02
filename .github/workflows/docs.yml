@@ -164,7 +164,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          expected=$'biolab-core v0.1.0\nwinapi-util v0.1.11\nwindows-link v0.2.1\nwindows-sys v0.61.2'
+          expected=$'biolab-core v0.1.0\nbiolab-native-quota v0.1.0\nwinapi-util v0.1.11\nwindows-link v0.2.1\nwindows-sys v0.61.2'
           actual=$(cargo +1.100.1 tree --locked --offline --target all -e normal,build --prefix none | sed 's/ (.*//' | sort -u)
           diff <(echo "$expected") <(echo "$actual")
       - run: cargo +1.100.1 fmt --all -- --check

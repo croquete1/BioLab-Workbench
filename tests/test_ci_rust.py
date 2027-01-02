@@ -79,15 +79,34 @@ class RustCITests(unittest.TestCase):
         for platform in ('linux', 'win32'):
             for grow in (False, True):
                 totals = ci.verify_output(fixture(platform, grow=grow), platform)
-                self.assertEqual(len(totals), 15)
+                self.assertEqual(len(totals), 19)
                 self.assertEqual(sum(value[1] for value in totals.values()), 8)
-                self.assertEqual(totals['src/lib.rs'][0], (163 if platform == 'linux' else 165) + int(grow))
+                self.assertEqual(totals['src/lib.rs'][0], (169 if platform == 'linux' else 171) + int(grow))
                 self.assertEqual(totals['src/main.rs'], (33, 0))
                 self.assertEqual(totals['tests/queue.rs'][0], 63 if platform == 'linux' else 61)
-                self.assertEqual(totals['tests/exchange_process.rs'][0], 133)
+                self.assertEqual(totals['tests/exchange_process.rs'], (58, 0))
+                self.assertEqual(totals['tests/exchange_disposable.rs'], (75, 0))
                 self.assertEqual(totals['tests/queue_cli.rs'], (84, 0))
-                self.assertEqual(totals['tests/recovery.rs'], (145 if platform == 'linux' else 144, 0))
+                self.assertEqual(totals['tests/scratch_limit.rs'], (1, 0))
+                self.assertEqual(totals['tests/recovery.rs'], (54, 0))
+                self.assertEqual(totals['tests/recovery_scratch.rs'], (34, 0))
+                self.assertEqual(totals['tests/recovery_tracked.rs'], (57 if platform == 'linux' else 56, 0))
                 self.assertEqual(totals['tests/workspace.rs'][0], 31 if platform == 'linux' else 29)
+
+    def test_transferred_cases_cannot_be_swapped_between_installations(self):
+        for platform in ('linux', 'win32'):
+            required = ci.required_successes(platform)
+            for original, moved in (('recovery', 'recovery_scratch'),
+                                    ('recovery', 'recovery_tracked'),
+                                    ('exchange_process', 'exchange_disposable')):
+                with self.subTest(platform=platform, moved=moved):
+                    first, second = (f"test {min(required['tests/' + key + '.rs'])} ... ok"
+                                     for key in (original, moved))
+                    report = fixture(platform)
+                    self.assertEqual((report.count(first), report.count(second)), (1, 1))
+                    swapped = report.replace(first, 'SWAP').replace(second, first).replace('SWAP', second)
+                    with self.assertRaisesRegex(ValueError, 'Identidades Rust ausentes'):
+                        ci.verify_output(swapped, platform)
 
     def test_missing_or_reduced_target_cannot_be_compensated(self):
         data = fixture(grow=True)
@@ -142,6 +161,62 @@ class RustCITests(unittest.TestCase):
                 ci.verify_output(altered, 'linux')
 
     def test_cargo_command_and_failure_propagation(self):
+        import tomllib
+        from scripts import ci_rust_target
+        with patch.object(ci_rust_target.sys, "platform", "linux"):
+            for name in ("biolab_core", "queue", "recovery", "recovery_scratch", "recovery_tracked",
+                         "exchange_process"):
+                binary = f"{name}-0123456789abcdef"
+                self.assertEqual(ci_rust_target.test_args(binary, []), ["--test-threads=1"])
+                explicit = ["--test-threads=8"]
+                self.assertEqual(ci_rust_target.test_args(binary, explicit), explicit)
+            for name in ("queue_cli", "exchange_disposable", "scratch_limit", "workspace"):
+                self.assertEqual(ci_rust_target.test_args(f"{name}-0123456789abcdef", []), [])
+        with patch.object(ci_rust_target.sys, "platform", "win32"):
+            self.assertEqual(ci_rust_target.test_args("queue-0123456789abcdef.exe", []), [])
+            binary = "exchange_disposable-0123456789abcdef.exe"
+            self.assertEqual(ci_rust_target.test_args(binary, []), ["--test-threads=1"])
+            self.assertEqual(ci_rust_target.test_args(binary, explicit), explicit)
+            self.assertEqual(ci_rust_target.test_args("exchange_process-0123456789abcdef.exe", []), [])
+        runner = tomllib.loads(ci.target_runner())['target']['cfg(all())']['runner']
+        self.assertEqual(runner, [sys.executable, '-I', '-S', '-B',
+                                  str(Path(ci_rust_target.__file__).resolve())])
+        with tempfile.TemporaryDirectory() as tmp:
+            deps = Path(tmp) / 'build com espaços' / 'deps'
+            deps.mkdir(parents=True)
+            source = deps / 'recovery-0123456789abcdef'
+            source.write_bytes(b'fixture')
+            state = deps / '.biolab-state-v1'
+            state.mkdir()
+            ledger = state / 'biolab-quota-v1.blq'
+            ledger.write_bytes(bytes([165]) * 640)
+            seen = []
+
+            def execute(command, *, check):
+                self.assertFalse(check)
+                binary = Path(command[0])
+                self.assertEqual(command[1:], ['--exact', 'case'])
+                self.assertEqual(binary.read_bytes(), source.read_bytes())
+                self.assertEqual(binary.parent.parent, deps)
+                self.assertNotIn(binary.parent, seen)
+                seen.append(binary.parent)
+                (binary.parent / state.name).mkdir()
+                return subprocess.CompletedProcess(command, 101)
+
+            with patch.object(ci_rust_target.subprocess, 'run', side_effect=execute):
+                for _ in range(2):
+                    self.assertEqual(ci_rust_target.run(source, ['--exact', 'case']), 101)
+                    self.assertFalse(seen[-1].exists())
+                    self.assertEqual(ledger.read_bytes(), bytes([165]) * 640)
+                with self.assertRaises(ValueError):
+                    ci_rust_target.run(ledger, [])
+                deps = Path(tmp) / 'biolab-core' / '0123456789abcdef' / 'out'
+                deps.mkdir(parents=True)
+                source = deps / source.name
+                source.write_bytes(b'fixture')
+                self.assertEqual(ci_rust_target.run(source, ['--exact', 'case']), 101)
+            self.assertEqual(len(seen), 3)
+
         for status, output, expected in ((0, fixture(), 0), (0, '', 1), (101, fixture(), 1)):
             stream = StringIO()
             process = MagicMock()
@@ -150,12 +225,25 @@ class RustCITests(unittest.TestCase):
             process.__enter__.return_value = process
             with patch.object(ci.subprocess, 'Popen', return_value=process) as run:
                 self.assertEqual(ci.run_cargo('1.89.0', platform='linux', stream=stream), expected)
-                run.assert_called_once_with(['cargo', '+1.89.0', 'test', '--locked', '--offline', '--color', 'never'],
+                run.assert_called_once_with(['cargo', '+1.89.0', 'test', '--locked', '--offline', '--color', 'never',
+                                             '--config', ci.target_runner()],
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             encoding='utf-8', errors='replace', bufsize=1)
                 process.wait.assert_called_once_with()
                 process.kill.assert_not_called()
             self.assertTrue(stream.getvalue().startswith(output))
+            if status:
+                self.assertIn('CI Rust: versão=1.89.0 cargo=101 teste não identificado', stream.getvalue())
+        target = 'tests/scratch_limit.rs'
+        name, = ci.required_successes('linux')[target]
+        header = f'Running {target} (target/fixture)\n'
+        failed = f'test {name} ... FAILED'
+        summary = ci._failure_summary(header + failed, 'linux', '1.89.0', 101)
+        self.assertEqual(summary, f'CI Rust: versão=1.89.0 cargo=101 alvo={target} teste={name}')
+        for log in (failed, header + 'test PRIVATE ... FAILED', header + 'PRIVATE\x85' + failed,
+                    header + 'Running tests/PRIVATE.rs (target/fixture)\n' + failed):
+            self.assertEqual(ci._failure_summary(log, 'linux', 'PRIVATE', -9),
+                             'CI Rust: versão=local cargo=-9 teste não identificado')
         with patch.object(ci.subprocess, 'Popen', side_effect=OSError):
             self.assertEqual(ci.run_cargo(platform='linux', stream=StringIO()), 1)
 
@@ -165,7 +253,7 @@ class RustCITests(unittest.TestCase):
             run.assert_not_called()
 
     def test_success_identity_baselines_and_platform_differences(self):
-        for platform, expected in (('linux', 706), ('win32', 703)):
+        for platform, expected in (('linux', 713), ('win32', 710)):
             required = ci.required_successes(platform)
             self.assertEqual(set(required), set(ci.MIN_PASSED))
             self.assertEqual(sum(map(len, required.values())), expected)
@@ -284,6 +372,9 @@ class RustCITests(unittest.TestCase):
                          'queue::scratch::echo::shared::changed_delivery_during_sync_preserves_both_images_until_a_fresh_reopening',
                          'queue::scratch::echo::shared::reopening_rechecks_the_shared_delivery_directory_after_claiming_slots',
                          'queue::scratch::tests::a_late_directory_entry_stops_reopening_before_interrupting',
+                         'queue::scratch::slot::tests::a_shorter_neighbour_blocks_every_delivery_until_reopening',
+                         'queue::scratch::slot::tests::exact_delivery_also_requires_an_intact_unused_tail_and_position',
+                         'queue::scratch::slot::tests::reservations_require_the_original_volume_directory_and_distinct_objects',
                          'queue::storage::checkpoint::tests::a_changed_hidden_submission_invalidates_a_review_even_when_reports_are_identical',
                          'scratch::review::a_second_owner_can_recover_but_an_older_review_cannot_interrupt_the_new_attempt',
                          'scratch::review::echo_review_keeps_the_profile_and_requires_unchanged_shared_observations',
@@ -407,6 +498,8 @@ class RustCITests(unittest.TestCase):
                          'workspace::creation::tests::exclusive_open_failure_never_unlinks_a_foreign_marker',
                          'workspace::creation::tests::failed_marker_write_only_discards_a_verified_prefix',
                          'workspace::creation::tests::unexpected_bytes_or_siblings_block_marker_rollback',
+                         'workspace::retention::tests::another_process_cannot_reserve_the_root_until_the_last_owner_leaves',
+                         'workspace::retention::tests::concurrent_batches_share_one_root_until_each_reservation_is_released',
                          'workspace::tests::original_marker_identity_is_required_even_before_handover',
                          'workspace::removal::tests::unpublished_cleanup_keeps_unexpected_entries_and_copied_markers',
                          'external_custody_survives_supervisor_death_without_exposing_the_output_directory',
@@ -574,7 +667,7 @@ class RustCITests(unittest.TestCase):
         line_limit = max(map(len, report.splitlines(keepends=True)))
         with (patch.object(ci, 'MAX_LOG_CHARS', len(report)),
               patch.object(ci, 'MAX_LINE_CHARS', line_limit)):
-            self.assertEqual(len(ci.verify_output(report, 'linux')), 15)
+            self.assertEqual(len(ci.verify_output(report, 'linux')), 19)
             with self.assertRaises(ci.LogLimitError):
                 ci.verify_output(report + 'x', 'linux')
             with patch.object(ci, 'MAX_LINE_CHARS', line_limit - 1):

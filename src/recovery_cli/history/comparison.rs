@@ -46,6 +46,12 @@ impl Request {
         Ok(Self { target, output })
     }
 
+    pub(super) fn source(&self) -> &std::path::Path {
+        match &self.target {
+            Target::Archive(path) | Target::Current(path, _) | Target::Inspect(path, _) => path,
+        }
+    }
+
     pub(super) fn render(self, history: &RecoveryHistory) -> Result<String, CliError> {
         let comparison = match self.target {
             Target::Archive(path) => {

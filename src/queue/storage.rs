@@ -398,21 +398,16 @@ pub(super) fn checked_bounded_path(path: &Path, limit: usize) -> Result<FileId, 
 
 impl LockGuard {
     fn fresh(queue: &Path) -> Result<Self, QueueError> {
-        let file = Self::marker_options()
-            .open(Self::path(queue))
-            .map_err(|error| {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    QueueError::LockNeedsReview
-                } else {
-                    error.into()
-                }
-            })?;
-        let guard = Self::validate(file, MarkerMode::NewStrict)?;
+        let guard =
+            Self::create_marker(&Self::path(queue), true)?.ok_or(QueueError::LockNeedsReview)?;
         guard.sync_existing(queue)?;
         Ok(guard)
     }
 
     fn finish_initialization(&mut self, queue: &Path) -> Result<(), QueueError> {
+        if !crate::queue::publication_budget::root::file(queue) {
+            return Err(QueueError::PublicationCapacity);
+        }
         use std::io::{Seek, Write};
         if !self.initializing {
             return Err(QueueError::LockNeedsReview);
@@ -433,9 +428,15 @@ impl LockGuard {
 
     // Um diagnóstico ou uma desistência não podem criar o sidecar em falta.
     pub(super) fn existing(queue: &Path, write: bool) -> Result<Self, QueueError> {
+        if write && !crate::queue::publication_budget::root::file(queue) {
+            return Err(QueueError::PublicationCapacity);
+        }
         let path = Self::path(queue);
         let expected = checked_path(&path).map_err(|_| QueueError::LockNeedsReview)?;
-        let file = fs::OpenOptions::new().read(true).write(write).open(&path)?;
+        let file = open_local_file(&path, write)?;
+        if identity(&file).ok() != Some(expected) {
+            return Err(QueueError::LockNeedsReview);
+        }
         let guard = Self::validate(file, MarkerMode::Existing)?;
         if guard.checked_id(queue)? != expected {
             return Err(QueueError::LockNeedsReview);
@@ -472,9 +473,26 @@ impl LockGuard {
     }
 }
 
+// Recusar ligações no componente final e evitar bloquear numa FIFO
+// entre a inspeção do nome e a confirmação da identidade do descritor.
+fn open_local_file(path: &Path, write: bool) -> io::Result<File> {
+    let mut options = fs::OpenOptions::new();
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(0o400000 | 0o4000); // O_NOFOLLOW | O_NONBLOCK
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    options.read(true).write(write).open(path)
+}
+
 fn open_tracked_file(path: &Path, limit: usize) -> Result<(FileId, File), QueueError> {
     let source = checked_bounded_path(path, limit)?;
-    let file = File::open(path)?;
+    let file = open_local_file(path, false)?;
     if identity(&file)? != source {
         return Err(QueueError::DocumentChanged);
     }
@@ -577,7 +595,7 @@ pub(super) fn verify_bytes(
     verified_file(path, id, contents, limit).map(drop)
 }
 
-fn verified_file(
+pub(super) fn verified_file(
     path: &Path,
     id: FileId,
     contents: &[u8],
@@ -594,7 +612,7 @@ fn verified_file(
     Ok(file)
 }
 
-fn verify_contents(file: &mut File, contents: &[u8]) -> Result<(), QueueError> {
+pub(super) fn verify_contents(file: &mut File, contents: &[u8]) -> Result<(), QueueError> {
     if file.metadata()?.len() != contents.len() as u64 {
         return Err(QueueError::DocumentChanged);
     }
@@ -698,6 +716,7 @@ impl TrackedFile {
                 replacement::replace_available(
                     path,
                     &document,
+                    Some(self.expected.len()),
                     create_exclusive,
                     |candidate| Some(candidate) != excluded,
                     |candidate| {
@@ -723,6 +742,7 @@ impl TrackedFile {
             Layout::Areas => replacement::replace_available(
                 path,
                 &document,
+                Some(self.expected.len()),
                 create_exclusive,
                 |candidate| {
                     !self

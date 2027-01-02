@@ -5,14 +5,13 @@ cálculo científico, processos Rust, I/O a frio nem memória RSS.
 """
 import argparse
 import json
-from pathlib import Path
 import platform
 import statistics
 import sys
-import tempfile
 import time
 import tracemalloc
 
+from .benchmark_inputs import temporary_inputs
 from . import exchange_log_pack as ep
 
 SIZES = (1, 4096, ep.MAX_FRAME_BYTES)
@@ -41,13 +40,9 @@ def benchmark_case(count, size, samples=SAMPLES):
         raise ValueError('Parâmetros fora dos limites.')
     if tracemalloc.is_tracing():
         raise RuntimeError('Executar sem tracemalloc ativo.')
-    with tempfile.TemporaryDirectory() as directory:
-        root = Path(directory)
+    payload = (bytes(range(256)) * ((size + 255) // 256))[:size]
+    with temporary_inputs({'d': b'fixture', 'q': payload, 'r': payload[::-1]}) as root:
         descriptor, left, right = (root / name for name in ('d', 'q', 'r'))
-        descriptor.write_bytes(b'fixture')
-        payload = (bytes(range(256)) * ((size + 255) // 256))[:size]
-        left.write_bytes(payload)
-        right.write_bytes(payload[::-1])
         pairs = [(left, right)] * count
         expected = ep.pack(b'fixture', [(payload, payload[::-1])] * count)
         operations = {'retained': retained_pack, 'pairwise': ep.pack_files}

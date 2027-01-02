@@ -4,14 +4,13 @@ Compara leitura, decode, validação e comparação; não inicia tarefas.
 """
 import argparse
 import json
-from pathlib import Path
 import platform
 import statistics
 import sys
-import tempfile
 import time
 import tracemalloc
 
+from .benchmark_inputs import temporary_inputs
 from . import queue_compare as qc, queue_summary as qs
 
 SIZES = (1, 100, qs.MAX_JOBS)
@@ -73,10 +72,8 @@ def benchmark_case(count, samples=SAMPLES):
         if canonical(result) != expected_bytes:
             raise RuntimeError('Comparação divergente.')
 
-    with tempfile.TemporaryDirectory() as directory:
-        previous, current = (Path(directory) / name for name in ('previous', 'current'))
-        previous.write_bytes(left)
-        current.write_bytes(right)
+    with temporary_inputs({'previous': left, 'current': right}) as root:
+        previous, current = root / 'previous', root / 'current'
         for operation in operations.values():
             check(operation(previous, current))
         for index in range(samples):

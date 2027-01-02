@@ -8,6 +8,7 @@ license = "Apache-2.0"
 description = "Validação local de metadados de evidência"
 
 [dependencies]
+biolab-native-quota = { path = "src/native-quota", version = "=0.1.0" }
 
 # Só Windows: número de ligações físicas e identidade por handle sem `unsafe` próprio
 # (a std mantém `windows_by_handle` instável). Aprovado pelo proprietário na #122.

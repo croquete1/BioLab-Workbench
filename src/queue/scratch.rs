@@ -21,6 +21,7 @@ pub use recovery::{
     RecoveryAction, RecoveryCapture, RecoveryChange, RecoveryComparison, RecoveryFailure,
     RecoveryItem, RecoveryMatch, RecoveryPlan, RecoveryReceipt, RecoveryStage, WatchedCapture,
 };
+mod budget;
 mod slot;
 #[cfg(test)]
 mod tests;
@@ -190,8 +191,10 @@ impl LossReview {
 /// no retorno por erro. A saída forçada não depende da execução de Drop.
 pub struct ScratchQueue {
     slots: BTreeMap<u64, Slot>,
+    _delivery: Option<budget::Charge>,
     #[cfg(windows)]
     meter: Option<allocation::WindowsMeter>,
+    root_id: FileId,
     _lease: Lease,
     revision: Arc<()>,
     root: PathBuf,
@@ -205,13 +208,16 @@ fn check_directory<'a>(
     slots: impl Iterator<Item = &'a Slot>,
 ) -> Result<(), ScratchError> {
     let mut names = HashSet::new();
+    let mut objects = HashSet::new();
     for (index, slot) in slots.enumerate() {
         if index >= MAX_SLOTS {
             return Err(WorkspaceError::QuotaExceeded.into());
         }
         // Uma reserva perdida compromete a capacidade comum, mesmo se
         // a próxima entrega pertence a outra tentativa.
-        slot.check()?;
+        if !objects.insert(slot.identity()?) {
+            return Err(ScratchError::AllocationUnconfirmed);
+        }
         if let Some(name) = slot.visible_name() {
             if !names.insert(name) {
                 return Err(ScratchError::UnexpectedEntry);
@@ -252,6 +258,9 @@ pub(super) struct ScratchDirectory<'a> {
 
 impl<'a> ScratchDirectory<'a> {
     pub(super) fn new(path: &'a Path) -> Result<Self, ScratchError> {
+        if !crate::queue::publication_budget::root::directory(path) {
+            return Err(WorkspaceError::InvalidRoot.into());
+        }
         Ok(Self {
             path,
             id: directory_id(path)?,
@@ -261,6 +270,9 @@ impl<'a> ScratchDirectory<'a> {
     }
 
     fn verify(&self, leased: bool) -> Result<(), ScratchError> {
+        if !crate::queue::publication_budget::root::directory(self.path) {
+            return Err(WorkspaceError::InvalidRoot.into());
+        }
         if directory_id(self.path)? != self.id {
             return Err(WorkspaceError::IdentityChanged.into());
         }
@@ -319,6 +331,7 @@ impl ScratchQueue {
         let root = std::path::absolute(root).map_err(WorkspaceError::Io)?;
         let mut directory = ScratchDirectory::new(&root)?;
         directory.shared = shared;
+        let delivery = shared.map(|_| budget::Charge::acquire(1)).transpose()?;
         let adapter = kind.adapter();
         let (queue, lease) = if matches!(opening, Opening::Create) {
             let lease = directory.claim()?;
@@ -333,10 +346,12 @@ impl ScratchQueue {
         let mut store = Self {
             #[cfg(windows)]
             meter: None,
+            root_id: directory.id,
             _lease: lease,
             adapter,
             revision: Arc::new(()),
             slots: BTreeMap::new(),
+            _delivery: delivery,
             root,
             queue,
         };
@@ -459,13 +474,25 @@ impl ScratchQueue {
                 },
             });
         }
+        let mut batch = budget::Charge::acquire(entries.len())?;
         let mut reserved = BTreeMap::new();
         for &(id, data) in entries {
             if let Err(error) = self.queue.check_root(&self.root) {
                 self.queue.reopen_required = true;
                 return Err(error.into());
             }
-            reserved.insert(id, Slot::reserve(&self.root, data)?);
+            // Uma divergência durante a criação não pode desaparecer com
+            // o descarte do lote nem com a reposição da pasta original.
+            let slot = Slot::reserve(&self.root, self.root_id, data, batch.take_one()?)
+                .inspect_err(|error| {
+                    if matches!(
+                        error,
+                        WorkspaceError::IdentityChanged | WorkspaceError::ForbiddenEntry
+                    ) {
+                        self.queue.reopen_required = true;
+                    }
+                })?;
+            reserved.insert(id, slot);
         }
         self.check_capacity(&reserved)?;
         let last = entries.last().ok_or(ScratchError::Selection)?.0;

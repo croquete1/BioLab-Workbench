@@ -7,12 +7,31 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
+use crate::queue::publication_budget::{reserve, Reservation};
+
+pub(super) struct MarkerCharge(pub(super) Reservation<'static>);
+
+impl std::fmt::Debug for MarkerCharge {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("MarkerCharge")
+    }
+}
+
+impl MarkerCharge {
+    pub(super) fn reserve() -> Result<Self, WorkspaceError> {
+        reserve(super::MAX_MARKER_BYTES as usize)
+            .map(Self)
+            .ok_or(WorkspaceError::QuotaExceeded)
+    }
+}
+
 pub(super) fn initialize(
     root: PathBuf,
     path: PathBuf,
     token: String,
+    charge: MarkerCharge,
 ) -> Result<TaskWorkspace, WorkspaceError> {
-    initialize_with(root, path, token, |file, data| {
+    initialize_with(root, path, token, charge, |file, data| {
         file.write_all(data)?;
         file.sync_all()
     })
@@ -22,15 +41,23 @@ fn initialize_with(
     root: PathBuf,
     path: PathBuf,
     token: String,
+    charge: MarkerCharge,
     write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
 ) -> Result<TaskWorkspace, WorkspaceError> {
+    // A pasta já existe. Não devolver a parcela sem confirmar a remoção.
+    let mut charge = charge;
+    charge.0.track_private();
     let file_id = directory_id(&path)?;
     let file = match create_exclusive(&path.join(OWNER_MARKER)) {
         Ok(file) => file,
         Err(error) => {
             // A abertura falhou. Não existe qualquer prova de posse do marcador.
-            if directory_id(&path).ok() == Some(file_id) {
-                let _ = fs::remove_dir(&path);
+            if crate::queue::publication_budget::root::directory(&root)
+                && directory_id(&path).ok() == Some(file_id)
+                && fs::remove_dir(&path).is_ok()
+                && fs::symlink_metadata(&path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+            {
+                charge.0.confirm_removed();
             }
             return Err(error.into());
         }
@@ -45,23 +72,37 @@ fn initialize_with(
             token,
         },
         cleanup: Cleanup::PendingObservation,
+        marker_charge: Some(charge),
     };
-    let data = work.identity.token.as_bytes();
+    let token = work.identity.token.clone();
+    let data = token.as_bytes();
     let marker = Entry {
         id: marker_id,
         bytes: Some(data.len() as u64),
     };
     {
         let mut pending = PendingMarker {
-            work: &work,
+            work: &mut work,
             file: Some(file),
         };
         let target = pending
             .file
             .as_mut()
             .ok_or(WorkspaceError::IdentityChanged)?;
+        let reservation = &pending
+            .work
+            .marker_charge
+            .as_ref()
+            .ok_or(WorkspaceError::QuotaExceeded)?
+            .0;
+        if !reservation.prepare(target)? {
+            return Err(WorkspaceError::QuotaExceeded);
+        }
         write(target, data)?;
-        Inventory::empty(marker).verify_empty(&work)?;
+        if !reservation.permits(target, data.len())? {
+            return Err(WorkspaceError::QuotaExceeded);
+        }
+        Inventory::empty(marker).verify_empty(pending.work)?;
         drop(pending.file.take());
     }
     work.cleanup = Cleanup::Unpublished(marker);
@@ -71,7 +112,7 @@ fn initialize_with(
 /// Manter o ficheiro original aberto até conferir a identidade, inclusive
 /// durante o desenrolar de um pânico. A limpeza nunca é recursiva.
 struct PendingMarker<'a> {
-    work: &'a TaskWorkspace,
+    work: &'a mut TaskWorkspace,
     file: Option<File>,
 }
 
@@ -80,7 +121,7 @@ impl Drop for PendingMarker<'_> {
         let Some(file) = self.file.take() else {
             return;
         };
-        let work = self.work;
+        let work = &mut *self.work;
         if handle_id(&file).ok() != Some(work.identity.marker_id)
             || !work
                 .read_marker()
@@ -94,8 +135,9 @@ impl Drop for PendingMarker<'_> {
         drop(file);
         if fs::remove_file(work.path.join(OWNER_MARKER)).is_ok()
             && directory_id(&work.path).ok() == Some(work.identity.file_id)
+            && fs::remove_dir(&work.path).is_ok()
         {
-            let _ = fs::remove_dir(&work.path);
+            let _ = work.confirm_absence();
         }
     }
 }
@@ -127,7 +169,12 @@ mod tests {
                 _ => fs::create_dir(&marker).unwrap(),
             }
             assert!(matches!(
-                initialize(root.path().to_owned(), path.clone(), TOKEN.to_owned()),
+                initialize(
+                    root.path().to_owned(),
+                    path.clone(),
+                    TOKEN.to_owned(),
+                    MarkerCharge::reserve().unwrap()
+                ),
                 Err(WorkspaceError::Io(_))
             ));
             if case == "directory" {
@@ -150,6 +197,7 @@ mod tests {
                 root.path().to_owned(),
                 path.clone(),
                 TOKEN.to_owned(),
+                MarkerCharge::reserve().unwrap(),
                 |file, data| {
                     file.write_all(&data[..n])?;
                     Err(io::Error::other("falha sintética"))
@@ -164,6 +212,7 @@ mod tests {
                 root.path().to_owned(),
                 path.clone(),
                 TOKEN.to_owned(),
+                MarkerCharge::reserve().unwrap(),
                 |file, data| {
                     file.write_all(&data[..2])?;
                     panic!("interrupção sintética")
@@ -184,6 +233,7 @@ mod tests {
                 root.path().to_owned(),
                 path.clone(),
                 TOKEN.to_owned(),
+                MarkerCharge::reserve().unwrap(),
                 |file, data| match case {
                     "other" => file.write_all(b"unknown"),
                     "sibling" => {

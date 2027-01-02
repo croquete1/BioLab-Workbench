@@ -82,6 +82,30 @@ class EchoProbeTests(unittest.TestCase):
                         patch.object(delivery_tree.time, "sleep"), self.assertRaises(limits.ObservationError):
                     tree.finish(10, WITNESS_LOST, killed=owner)
 
+        # WITNESS na VM Windows: os quatro processos já saíram, mas o
+        # contador exterior ainda inclui um segundo membro na primeira leitura.
+        tree = WindowsTree(view, 11, 12, (13, 14), Path("profile"), 9)
+        with patch("tests.fixtures.echo_profile._require_removed"), patch.object(delivery_tree.time, "sleep"):
+            for counts, ids, times, valid in (
+                ([(9, 2), (9, 1)], {10}, [0, 0.1, 0.2], True),
+                ([(9, 1)], {10}, [0, 0.1], True),
+                ([(9, 2), (10, 1)], {10}, [0, 0.1, 0.2], False),
+                ([(9, 2), (9, 3)], {10}, [0, 0.1, 0.2], False),
+                ([(9, 0)], {10}, [0, 0.1], False),
+                ([(9, 1)], {11}, [0, 0.1], False),
+                ([(9, 2), (9, 1)], {10}, [0, 0.1, 2], False),
+                ([(9, 2)], {10}, [0, 2], False),
+            ):
+                view.passive_counts.side_effect = counts
+                view.active_ids.return_value = ids
+                with self.subTest(counts=counts, ids=ids, times=times), patch.object(
+                        delivery_tree.time, "monotonic", side_effect=times):
+                    if valid:
+                        tree.finish(10, WITNESS_LOST)
+                    else:
+                        with self.assertRaises(limits.ObservationError):
+                            tree.finish(10, WITNESS_LOST)
+
         captured = MagicMock()
         captured.active_ids.return_value = {10, 11, 12, 13, 14}
         captured.witness.side_effect = lambda stack, pid: pid
@@ -198,7 +222,61 @@ class EchoProbeTests(unittest.TestCase):
     def test_delivery_diagnostic_identifies_stage_without_external_text(self):
         from scripts import verify_local_delivery as delivery
 
+        steps = ("create", "submit", "reserve", "launch", "issue", "input", "handshake", "notify")
+        causes = ("quota", "publication", "queue", "disk_full", "storage", "allocation")
+        for code, cause in enumerate(causes, 71):
+            self.assertEqual(delivery._owner_status(code), f" owner:{code} stage:reserve_{cause}")
+        self.assertEqual(delivery._owner_status(77), " owner:77")
+        for code, stage in enumerate(steps, 41):
+            self.assertEqual(delivery._owner_status(code), f" owner:{code} stage:{stage}")
+        from unittest.mock import MagicMock
+        from tests.fixtures import echo_loss
+
+        for winerror, code in ((39, 51), (112, 51), (5, 52), (32, 53), (33, 53), (999, 59)):
+            failure = OSError("PRIVATE")
+            failure.winerror = winerror
+            self.assertEqual(echo_loss._failure_code(failure), code)
+        self.assertEqual(echo_loss._failure_code(subprocess.TimeoutExpired("PRIVATE", 1)), 54)
+        child = MagicMock()
+        with (patch.object(echo_loss.sys, "platform", "win32"),
+              patch.object(limits, "remaining", return_value=1),
+              patch.object(limits, "take_control", side_effect=limits.ObservationError("PRIVATE"))):
+            for code in range(51, 64):
+                child.wait.return_value = code
+                with self.assertRaises(echo_loss.StartupRefusal) as caught:
+                    echo_loss._initial_notice(child, "deliver-integrated", 1)
+                with patch.object(echo_loss, "_observe", side_effect=caught.exception):
+                    self.assertEqual(echo_loss.guarded(FRAME, 1, integrated=True), (code, b""))
+                self.assertIn("stage:", delivery._owner_status(code))
+            for code in (0, 24, 50, 64):
+                child.wait.return_value = code
+                with self.assertRaisesRegex(limits.ObservationError, "PRIVATE"):
+                    echo_loss._initial_notice(child, "deliver-integrated", 1)
+            child.wait.reset_mock()
+            with self.assertRaises(limits.ObservationError):
+                echo_loss._initial_notice(child, "deliver-shared", 1)
+            child.wait.assert_not_called()
+        if sys.platform == "win32":
+            # Sem o Job original, recusar no volume antes de reservar espaço.
+            frame = FRAME.replace(b"payload_bytes\t3\n---\n\x00\xff\n",
+                                  b"payload_bytes\t65536\n---\n" + bytes(range(256)) * 256)
+            with tempfile.TemporaryDirectory() as folder:
+                result = subprocess.run(
+                    [sys.executable, "-I", "-S", "-B", probe.__file__, "deliver-integrated"],
+                    input=len(frame).to_bytes(4, "big") + frame, cwd=folder,
+                    env={key: os.environ[key] for key in ("WINDIR", "SystemRoot")},
+                    capture_output=True, timeout=15,
+                )
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (55, b"", b""))
+                self.assertEqual(os.listdir(folder), [])
+        for code in (-1, 0, 24, 30, 40, 49):
+            self.assertEqual(delivery._owner_status(code), f" owner:{code}")
+
+        denied = PermissionError("PRIVATE")
+        denied.winerror = 5
         for error, kind in [(PermissionError("PRIVATE"), "io"),
+                            (denied, "io win32:5"),
+                            (delivery.SpaceMismatch(0, 36864), "ntfs expected:0 free:36864"),
                             (subprocess.TimeoutExpired("PRIVATE", 1), "timeout"),
                             (limits.ObservationError("PRIVATE"), "check")]:
             with self.subTest(kind=kind), patch.object(delivery, "_json", side_effect=error):
@@ -286,6 +364,27 @@ class EchoProbeTests(unittest.TestCase):
                         for case, row in zip(delivery.Case, rows, strict=True):
                             self.assertIn(f"{case.value} {quota}=2097152 ", row)
 
+    def test_capture_pipes_bound_both_channels_without_a_disk_handle(self):
+        from scripts import capture_delivery_evidence as capture
+
+        for out, err, accepted in ((2048, 4096, True), (2049, 0, False), (1, 4097, False)):
+            code = ("import os,stat,sys\n"
+                    "assert all(stat.S_ISFIFO(os.fstat(i).st_mode) for i in (1,2))\n"
+                    f"sys.stdout.buffer.write(b'x'*{out})\n"
+                    f"sys.stderr.buffer.write(b'y'*{err})\n")
+            command = [sys.executable, "-I", "-S", "-B", "-c", code]
+            saved = {}
+            with self.subTest(out=out, err=err):
+                if accepted:
+                    self.assertEqual(capture._collect(command, saved.__setitem__), 0)
+                    self.assertEqual(saved, {"stdout": b"x" * out, "stderr": b"y" * err,
+                                             "exit": b"0\n"})
+                else:
+                    with self.assertRaises(ValueError):
+                        capture._collect(command, saved.__setitem__)
+                    self.assertNotIn("exit", saved)
+                    self.assertNotIn("stdout" if out > 2048 else "stderr", saved)
+
     def test_capture_standard_pair_preserves_streams_and_refuses_reuse(self):
         from scripts import capture_delivery_evidence as capture, check_delivery_evidence as evidence
 
@@ -308,7 +407,7 @@ class EchoProbeTests(unittest.TestCase):
 
                 folder = root / platform
                 with (patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}, clear=True),
-                      patch.object(capture.sys, "platform", platform),
+                      patch.object(capture, "PLATFORM", platform),
                       patch.object(capture, "_checkout") as check,
                       patch.object(capture.subprocess, "run", side_effect=run) as launch):
                     self.assertEqual(capture.capture(sha, folder), 0)
@@ -394,7 +493,7 @@ class EchoProbeTests(unittest.TestCase):
                             replace()
                         return snapshot(path)
                     with (patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}, clear=True),
-                          patch.object(capture.sys, "platform", platform),
+                          patch.object(capture, "PLATFORM", platform),
                           patch.object(capture, "_checkout"),
                           patch.object(capture.subprocess, "run", side_effect=run),
                           patch.object(capture, "_verify", side_effect=verify_then_replace),

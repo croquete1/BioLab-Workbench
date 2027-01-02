@@ -26,7 +26,49 @@ struct Fixture {
     _guard: TaskWorkspace,
 }
 
+fn assert_name_collision(result: Result<(), ReleaseError>) {
+    assert!(
+        matches!(&result, Err(ReleaseError::Queue(QueueError::Io(e))) if e.kind() == std::io::ErrorKind::AlreadyExists),
+        "esperava esgotamento dos nomes de publicação, obtive {result:?}"
+    );
+}
+
 impl Fixture {
+    // Colidir com todos os nomes, sem fazer depender esta prova de haver
+    // 128 unidades livres para resíduos regulares no saldo da instalação.
+    fn candidates(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        (0..128).map(|index| {
+            self.path
+                .with_file_name(format!("queue.tmp-{}-{index}", std::process::id()))
+        })
+    }
+
+    fn block_publication(&self, sentinel: &[u8]) {
+        for (index, path) in self.candidates().enumerate() {
+            if index == 0 {
+                fs::write(path, sentinel).unwrap();
+            } else {
+                fs::create_dir(&path).unwrap();
+                fs::write(path.join("keep"), sentinel).unwrap();
+            }
+        }
+    }
+
+    fn unblock_publication(&self, sentinel: &[u8]) {
+        for (index, path) in self.candidates().enumerate() {
+            let item = if index == 0 {
+                path.clone()
+            } else {
+                path.join("keep")
+            };
+            assert_eq!(fs::read(&item).unwrap(), sentinel);
+            fs::remove_file(item).unwrap();
+            if index != 0 {
+                fs::remove_dir(path).unwrap();
+            }
+        }
+    }
+
     fn new() -> (Self, Queue) {
         let root = TaskWorkspace::create(&std::env::temp_dir(), "tracked").unwrap();
         let path = root.path().join("queue");
@@ -377,25 +419,14 @@ fn terminal_cleanup_preflights_every_member_and_retries_after_failed_publication
         .is_err());
     assert_eq!(fixture.bytes(), before);
     assert_eq!(fs::read(paths[0].join("out/item")).unwrap(), b"one");
-    let destinations = (0..128)
-        .map(|index| {
-            let name = format!("queue.tmp-{}-{index}", std::process::id());
-            let path = fixture.path.with_file_name(name);
-            fs::write(&path, b"reserved").unwrap();
-            path
-        })
-        .collect::<Vec<_>>();
-    assert!(queue
-        .finish_custodied(vec![
-            (a.terminal(&queue).unwrap(), EMPTY),
-            (b.terminal(&queue).unwrap(), EMPTY)
-        ])
-        .is_err());
+    fixture.block_publication(b"reserved");
+    let result = queue.finish_custodied(vec![
+        (a.terminal(&queue).unwrap(), EMPTY),
+        (b.terminal(&queue).unwrap(), EMPTY),
+    ]);
+    assert_name_collision(result);
     assert!(paths.iter().all(|path| !path.exists()));
-    for path in destinations {
-        assert_eq!(fs::read(&path).unwrap(), b"reserved");
-        fs::remove_file(path).unwrap();
-    }
+    fixture.unblock_publication(b"reserved");
     assert_eq!(fixture.bytes(), before);
     drop(queue);
     let mut queue = Queue::open_tracked(&fixture.path).unwrap();

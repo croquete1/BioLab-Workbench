@@ -238,21 +238,25 @@ fn unavailable_receipt(mode: &str) {
 
 #[test]
 fn losing_the_armed_witness_before_the_first_byte_leaves_no_descendants_or_confirmation() {
+    let _capacity = crate::contracts::disposable::schedule::full();
     unavailable_receipt("before");
 }
 
 #[test]
 fn abrupt_witness_loss_at_capacity_reaps_the_entire_tree_without_confirming_delivery() {
+    let _capacity = crate::contracts::disposable::schedule::full();
     unavailable_receipt("lose");
 }
 
 #[test]
 fn a_full_echo_with_a_zero_exit_and_no_native_receipt_cannot_free_the_attempt() {
+    let _capacity = crate::contracts::disposable::schedule::full();
     unavailable_receipt("omit");
 }
 
 #[test]
 fn an_unaccounted_entry_during_the_prefix_stops_delivery_and_preserves_every_reservation() {
+    let _capacity = crate::contracts::disposable::capacity();
     use biolab_core::workspace::TaskWorkspace;
 
     let store = prepare(false);
@@ -296,6 +300,7 @@ fn an_unaccounted_entry_during_the_prefix_stops_delivery_and_preserves_every_res
 
 #[test]
 fn cancel_during_native_input_then_use_the_same_reservation_for_the_next_worker() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let mut attempts = queue.start(&[1, 2]).unwrap();
@@ -342,6 +347,7 @@ fn cancel_during_native_input_then_use_the_same_reservation_for_the_next_worker(
 
 #[test]
 fn a_reversed_decision_or_a_lost_cleanup_never_publishes_success_or_cancellation() {
+    let _capacity = crate::contracts::disposable::capacity();
     for choice in [
         Some(DeliveryChoice::Continue),
         Some(DeliveryChoice::Cancel),
@@ -426,6 +432,7 @@ fn require_wrong_channel<T>(result: Result<T, ScratchError>, deadline: Instant) 
 
 #[test]
 fn identical_replies_and_identical_request_numbers_do_not_make_channels_interchangeable() {
+    let _capacity = crate::contracts::disposable::capacity();
     let first = prepare(false);
     let second = prepare(false);
     let mut a = create(&first);

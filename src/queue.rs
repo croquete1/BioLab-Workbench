@@ -9,6 +9,8 @@ mod change;
 mod diff;
 pub mod fixture;
 pub mod history;
+pub(crate) mod publication_budget;
+pub use publication_budget::ledger::{init_quota_ledger, use_quota_ledger};
 mod review;
 pub mod scratch;
 mod storage;
@@ -285,6 +287,7 @@ pub enum QueueError {
     /// Sidecar legado, incompleto ou não reconhecido: não o modificar automaticamente.
     LockNeedsReview,
     FileTooLarge,
+    PublicationCapacity,
     /// A substituição ocorreu, mas a sincronização posterior falhou.
     DurabilityUncertain(io::Error),
     /// A instância sofreu uma falha pós-substituição e tem de ser reaberta.
@@ -323,6 +326,7 @@ impl fmt::Display for QueueError {
             Self::LockNeedsReview => f.write_str(
                 "ficheiro .lock legado, em inicialização ou não reconhecido; confirmar o estado antes de qualquer migração",
             ),
+            Self::PublicationCapacity => f.write_str("capacidade de publicação indisponível"),
             Self::FileTooLarge => f.write_str("ficheiro da fila acima do limite"),
             Self::DurabilityUncertain(error) => write!(
                 f,
@@ -377,8 +381,10 @@ const INITIAL_MARKER: &[u8; LOCK_MARKER.len()] = b"biolab-queue-lock\t?\n";
 
 enum MarkerMode {
     Existing,
-    NewLegacy,
-    NewStrict,
+    New {
+        strict: bool,
+        charge: publication_budget::Reservation<'static>,
+    },
 }
 
 /// O SO liberta o lock ao fechar o último handle, inclusive após morte abrupta.
@@ -432,40 +438,42 @@ impl LockGuard {
         options
     }
 
+    fn create_marker(path: &Path, strict: bool) -> Result<Option<Self>, QueueError> {
+        if !crate::queue::publication_budget::root::file(path) {
+            return Err(QueueError::PublicationCapacity);
+        }
+        let mut charge = publication_budget::reserve(LOCK_MARKER.len())
+            .ok_or(QueueError::PublicationCapacity)?;
+        let file = match Self::marker_options().open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        // O marcador sobrevive ao guard, mesmo em inicialização parcial.
+        charge.track_private();
+        Self::validate(file, MarkerMode::New { strict, charge }).map(Some)
+    }
+
     fn acquire_with_sync(
         queue: &Path,
         sync: fn(&fs::File, &Path) -> io::Result<()>,
     ) -> Result<Self, QueueError> {
         let path = Self::path(queue);
-        let (file, created) = match Self::marker_options().open(&path) {
-            Ok(file) => (file, true),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                // Não disputar o lock de um ficheiro ainda vazio/parcial:
-                // o criador pode não ter adquirido o handle exclusivo.
-                // Recusar tipos não regulares observados antes de abrir.
-                // Não protege contra substituição concorrente do caminho.
-                let metadata = fs::symlink_metadata(&path)?;
-                if !crate::workspace::is_real_file(&path, &metadata)
-                    || metadata.len() != LOCK_MARKER.len() as u64
-                {
-                    return Err(QueueError::LockNeedsReview);
+        let guard = match fs::symlink_metadata(&path) {
+            Ok(_) => Self::existing(queue, true)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                match Self::create_marker(&path, false)? {
+                    Some(guard) => guard,
+                    None => Self::existing(queue, true)?,
                 }
-                (
-                    fs::OpenOptions::new().read(true).write(true).open(&path)?,
-                    false,
-                )
             }
             Err(error) => return Err(error.into()),
         };
-        let mode = if created {
-            MarkerMode::NewLegacy
-        } else {
-            MarkerMode::Existing
-        };
-        let guard = Self::validate(file, mode)?;
+        guard.checked_id(queue)?;
         // Confirmar o marcador antes de permitir mutações na fila, também
         // quando uma inicialização anterior terminou antes do sync.
         sync(&guard.file, &path)?;
+        guard.checked_id(queue)?;
         Ok(guard)
     }
 
@@ -488,12 +496,18 @@ impl LockGuard {
         // explicitamente o lock, antes de fechar o handle.
         let guard = Self {
             file: Arc::new(file),
-            initializing: matches!(mode, MarkerMode::NewStrict),
+            initializing: matches!(mode, MarkerMode::New { strict: true, .. }),
         };
-        if created {
+        if let MarkerMode::New { charge, .. } = mode {
+            if !charge.prepare(&guard.file)? {
+                return Err(QueueError::PublicationCapacity);
+            }
             // Se falhar, preservar o marcador parcial para diagnóstico. Não
             // apagar, pois a existência do sidecar bloqueia escritores antigos.
             guard.file.as_ref().write_all(guard.marker())?;
+            if !charge.permits(&guard.file, LOCK_MARKER.len())? {
+                return Err(QueueError::PublicationCapacity);
+            }
         } else {
             // Ler sob lock e limitar o tamanho mesmo se a observação anterior
             // estiver desatualizada; um marcador desconhecido nunca é convertido.
@@ -1547,8 +1561,13 @@ mod tests {
         assert_eq!(queue.start_next().unwrap(), Some(2));
     }
 
+    // Estes seis cenários esperam esgotar os nomes antes da quota.
+    // 6 × 128 resíduos simultâneos excederiam as 640 unidades comuns.
+    static COLLISION_FIXTURE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn recovery_at_capacity_preserves_bytes_and_releases_lock_on_failed_save() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut before = format!("{HEADER}\n");
@@ -1587,6 +1606,7 @@ mod tests {
 
     #[test]
     fn resident_indexes_are_unchanged_on_failed_persistence() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut queue = Queue::open(&path).unwrap();
@@ -1626,6 +1646,7 @@ mod tests {
             let result = replace_file(
                 &path,
                 "staged",
+                None,
                 |p| fs::File::create_new(p),
                 |_| {
                     fs::rename(&temp, &saved)?;
@@ -1654,6 +1675,7 @@ mod tests {
             let result = replace_file(
                 &path,
                 "staged",
+                None,
                 |p| fs::File::create_new(p),
                 |_| {
                     fs::write(&temp, b"edited")?;
@@ -1711,6 +1733,7 @@ mod tests {
         assert!(replace_file(
             &destination,
             "fixture",
+            None,
             crate::workspace::create_exclusive,
             |_| Ok(())
         )
@@ -2573,6 +2596,7 @@ mod tests {
 
     #[test]
     fn start_batch_preserves_persistence_boundaries() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut queue = Queue::open(&path).unwrap();
@@ -2626,6 +2650,7 @@ mod tests {
 
     #[test]
     fn attempt_outcome_preserves_persistence_boundaries() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut queue = Queue::open(&path).unwrap();
@@ -2673,6 +2698,7 @@ mod tests {
 
     #[test]
     fn outcome_batch_preserves_persistence_boundaries() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut queue = Queue::open(&path).unwrap();
@@ -2727,6 +2753,7 @@ mod tests {
 
     #[test]
     fn interruption_batch_preserves_state_at_both_persistence_boundaries() {
+        let _collision = COLLISION_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
         let fixture = Fixture::new();
         let path = fixture.file();
         let mut queue = Queue::open(&path).unwrap();

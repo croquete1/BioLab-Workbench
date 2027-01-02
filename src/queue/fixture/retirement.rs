@@ -87,6 +87,7 @@ impl Pinned {
     }
 
     fn remove(self) -> Result<()> {
+        require(crate::queue::publication_budget::root::file(&self.path))?;
         self.verify()?;
         let Self {
             path,
@@ -285,6 +286,8 @@ fn only_the_original_disposable_pair_can_be_retired_after_owner_exit() {
         .args(["--exact", CASE])
         .env_clear()
         .env(CHILD, "pair")
+        .env("RUST_TEST_NOCAPTURE", "1")
+        .stderr(Stdio::inherit())
         .current_dir(session.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null());

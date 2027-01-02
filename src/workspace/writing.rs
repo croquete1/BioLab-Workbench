@@ -7,6 +7,7 @@ use super::{
     add_bytes, create_private_dir, directory_id, is_real_dir, Output, OutputPlan, TaskWorkspace,
     WorkspaceError,
 };
+use crate::queue::publication_budget;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -76,6 +77,9 @@ pub(crate) struct Custody {
     site: Arc<RemovalSite>,
     inventory: Inventory,
     contents: Contents,
+    // Manter também as escritas parciais até confirmar a remoção ou perder a custódia.
+    allocations: Vec<publication_budget::Reservation<'static>>,
+    retention: Option<super::retention::Reservation>,
     phase: Phase,
 }
 
@@ -88,13 +92,20 @@ impl Custody {
         self.site.parent_id
     }
 
-    pub(crate) fn new(work: &TaskWorkspace, plan: &OutputPlan) -> Result<Self, WorkspaceError> {
+    pub(crate) fn new(work: &TaskWorkspace, plan: &mut OutputPlan) -> Result<Self, WorkspaceError> {
         work.verify_location()?;
         let site = Arc::new(RemovalSite {
             path: work.path.clone(),
             parent_id: directory_id(&work.root)?,
             revoked: AtomicBool::new(false),
         });
+        if plan
+            .retention
+            .as_ref()
+            .is_some_and(|r| r.root != site.parent_id)
+        {
+            return Err(WorkspaceError::IdentityChanged);
+        }
         let inventory = Inventory::capture(work, plan)?;
         if !inventory.entries.is_empty() {
             return Err(WorkspaceError::ForbiddenEntry);
@@ -102,7 +113,9 @@ impl Custody {
         Ok(Self {
             site,
             inventory,
-            contents: Contents::new(plan.retain_bytes),
+            allocations: Vec::new(),
+            contents: Contents::new(plan.retention.is_some()),
+            retention: plan.retention.take(),
             phase: Phase::Active,
         })
     }
@@ -155,11 +168,19 @@ impl Custody {
         }
         self.inventory.check_budget(plan, relative, declared)?;
         self.verify(work, plan)?;
+        let size = usize::try_from(declared).map_err(|_| WorkspaceError::QuotaExceeded)?;
+        let mut allocation =
+            publication_budget::reserve(size).ok_or(WorkspaceError::QuotaExceeded)?;
         let retained = self.contents.reserve(declared)?;
 
         // Armar antes de qualquer mutação. Abandonar o escritor, mesmo por
         // pânico, não permite recomeçar ou emitir uma prova de retoma.
         self.phase = Phase::WriteUnconfirmed;
+        if let Some(reservation) = &mut self.retention {
+            reservation.writing = true;
+        }
+        allocation.track_private();
+        self.allocations.push(allocation);
         self.inventory.create_parents(work, relative)?;
         let path = work.path.join(relative);
         let file = create_exclusive(&path)?;
@@ -171,6 +192,14 @@ impl Custody {
         self.inventory.entries.insert(relative.to_owned(), entry);
         self.contents.begin(relative, retained);
         self.verify(work, plan)?;
+        if !self
+            .allocations
+            .last()
+            .ok_or(WorkspaceError::QuotaExceeded)?
+            .prepare(&file)?
+        {
+            return Err(WorkspaceError::QuotaExceeded);
+        }
         Ok(PendingWrite {
             custody: self,
             work,
@@ -265,6 +294,13 @@ impl Custody {
         work.confirm_absence()?;
         if !self.site.still_absent() {
             return Err(WorkspaceError::IdentityChanged);
+        }
+        for allocation in &mut self.allocations {
+            allocation.confirm_removed();
+        }
+        self.allocations.clear();
+        if let Some(mut reservation) = self.retention.take() {
+            reservation.writing = false;
         }
         Ok(())
     }
@@ -386,6 +422,17 @@ impl PendingWrite<'_> {
         if entry.id != handle_id(&self.file)? || entry.bytes != Some(self.file.metadata()?.len()) {
             return Err(WorkspaceError::IdentityChanged);
         }
+        let length = usize::try_from(entry.bytes.ok_or(WorkspaceError::IdentityChanged)?)
+            .map_err(|_| WorkspaceError::QuotaExceeded)?;
+        if !self
+            .custody
+            .allocations
+            .last()
+            .ok_or(WorkspaceError::QuotaExceeded)?
+            .permits(&self.file, length)?
+        {
+            return Err(WorkspaceError::QuotaExceeded);
+        }
         Ok(entry)
     }
 
@@ -436,6 +483,9 @@ impl PendingWrite<'_> {
             return Err(WorkspaceError::WriteUnconfirmed);
         }
         sync(&self.file)?;
+        if self.observed()?.bytes != Some(self.declared) {
+            return Err(WorkspaceError::WriteUnconfirmed);
+        }
         drop(self.file);
         self.custody.verify(self.work, self.plan)?;
         self.custody.phase = Phase::Active;
@@ -505,6 +555,9 @@ fn parents(relative: &str) -> impl Iterator<Item = &str> {
 }
 
 pub(crate) fn create_exclusive(path: &Path) -> io::Result<File> {
+    if !crate::queue::publication_budget::root::file(path) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     {
@@ -547,7 +600,7 @@ mod tests {
     fn new_area() -> (TaskWorkspace, TaskWorkspace, OutputPlan, Custody) {
         let root = TaskWorkspace::create(&std::env::temp_dir(), "short-write").unwrap();
         let mut work = TaskWorkspace::create(root.path(), "child").unwrap();
-        let plan = OutputPlan::new(
+        let mut plan = OutputPlan::new(
             &["d/out", "next"],
             Quota {
                 max_files: 2,
@@ -556,7 +609,7 @@ mod tests {
             },
         )
         .unwrap();
-        let custody = Custody::new(&work, &plan).unwrap();
+        let custody = Custody::new(&work, &mut plan).unwrap();
         work.defer_cleanup();
         (root, work, plan, custody)
     }
@@ -564,9 +617,12 @@ mod tests {
     #[test]
     fn failed_write_never_adopts_an_unexpected_prefix_from_disk() {
         for different in [true, false] {
-            let (_root, mut work, mut plan, _) = new_area();
-            plan.retain_bytes_within(&mut 8).unwrap();
-            let mut custody = Custody::new(&work, &plan).unwrap();
+            let (root, mut work, mut plan, _) = new_area();
+            let reserve = |plan: &mut OutputPlan| {
+                crate::workspace::retention::reserve(root.path(), std::iter::once(plan))
+            };
+            reserve(&mut plan).unwrap();
+            let mut custody = Custody::new(&work, &mut plan).unwrap();
             let first = custody.begin(&work, &plan, "d/out", 4).unwrap();
             let second = first.append(b"a").unwrap();
             let failure = second.append_with(
@@ -585,14 +641,43 @@ mod tests {
             );
             assert!(matches!(failure, Err(WorkspaceError::Io(_))));
             let file = work.path().join("d/out");
+            let mut next = OutputPlan::new(
+                &["next"],
+                Quota {
+                    max_files: 1,
+                    max_entries: 2,
+                    max_total_bytes: crate::recovery::MAX_RETAINED_OUTPUT_BYTES,
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                reserve(&mut next),
+                Err(WorkspaceError::QuotaExceeded)
+            ));
             let removal = custody.finish(&mut work, &plan);
             if different {
+                assert!(matches!(
+                    reserve(&mut next),
+                    Err(WorkspaceError::QuotaExceeded)
+                ));
                 assert!(matches!(removal, Err(WorkspaceError::ContentChanged)));
                 assert_eq!(fs::read(&file).unwrap(), b"axy");
                 fs::write(&file, b"abc").unwrap();
                 assert!(custody.finish(&mut work, &plan).is_err());
+                // Outra guarda continua viva. Abandonar a escrita incerta
+                // não deve permitir que um novo lote reutilize a parcela.
+                reserve(&mut plan).unwrap();
+                let before = publication_budget::retained_units();
+                drop(custody);
+                assert!(publication_budget::retained_units() > before);
+                assert!(matches!(
+                    reserve(&mut next),
+                    Err(WorkspaceError::WriteUnconfirmed)
+                ));
+                assert_eq!(fs::read(&file).unwrap(), b"abc");
             } else {
                 removal.unwrap();
+                reserve(&mut next).unwrap();
                 assert!(!file.try_exists().unwrap());
             }
         }
@@ -600,6 +685,25 @@ mod tests {
 
     #[test]
     fn short_write_or_sync_failure_only_allows_checked_discard() {
+        {
+            let (_root, mut work, mut plan, mut custody) = new_area();
+            let excess = 32 * 1024 * 1024 + 1;
+            plan.quota.max_total_bytes = excess;
+            assert!(matches!(
+                custody.begin(&work, &plan, "d/out", excess),
+                Err(WorkspaceError::QuotaExceeded)
+            ));
+            assert!(!work.path().join("d").try_exists().unwrap());
+            assert!(custody.allocations.is_empty());
+            custody
+                .begin(&work, &plan, "next", 0)
+                .unwrap()
+                .complete()
+                .unwrap();
+            assert_eq!(custody.allocations.len(), 1);
+            custody.finish(&mut work, &plan).unwrap();
+            assert!(custody.allocations.is_empty());
+        }
         type Writer = fn(&mut File, &[u8]) -> io::Result<()>;
         let cases: [(Writer, &[u8]); 3] = [
             (
@@ -626,6 +730,7 @@ mod tests {
                 .unwrap()
                 .append_with(b"abc", writer)
                 .is_err());
+            assert_eq!(custody.allocations.len(), 1);
             assert_eq!(fs::read(path.join("d/out")).unwrap(), expected);
             assert!(matches!(
                 custody.begin(&work, &plan, "next", 1),
@@ -634,6 +739,7 @@ mod tests {
             assert!(custody.release(&mut work, &plan).is_err());
             assert!(path.join(OWNER_MARKER).is_file());
             custody.finish(&mut work, &plan).unwrap();
+            assert!(custody.allocations.is_empty());
             assert!(!path.try_exists().unwrap());
             assert!(custody.release(&mut work, &plan).is_err());
         }

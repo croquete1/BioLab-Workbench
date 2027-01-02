@@ -17,12 +17,30 @@ struct Candidate<'a> {
     parent: FileId,
     _folder: ObjectReference,
     _file: ObjectReference,
+    reservation: crate::queue::publication_budget::Reservation<'static>,
+    previous: Option<crate::queue::publication_budget::Reservation<'static>>,
     // Só se pode remover o prefixo efetivamente escrito no objeto original.
     expected: Option<&'a [u8]>,
 }
 
 impl Candidate<'_> {
+    // Durante a preparação conjunta o registo também tem um nome privado.
+    // Medir no instante de publicar cada documento, após verificar o próprio.
+    fn check_capacity(&self) -> Result<(), QueueError> {
+        if !crate::queue::publication_budget::still_covered(
+            &self.path,
+            self.path.file_name(),
+            self.previous.as_ref(),
+        ) {
+            return Err(QueueError::PublicationCapacity);
+        }
+        Ok(())
+    }
+
     fn check_parent(&self) -> Result<(), QueueError> {
+        if !crate::queue::publication_budget::root::file(&self.path) {
+            return Err(QueueError::PublicationCapacity);
+        }
         if parent_id(&self.path)? != self.parent {
             return Err(QueueError::DocumentChanged);
         }
@@ -33,13 +51,16 @@ impl Candidate<'_> {
 impl Drop for Candidate<'_> {
     fn drop(&mut self) {
         let Some(bytes) = self.expected else { return };
-        if self.check_parent().is_ok() {
-            let _ = remove_original(&self.path, self.id, bytes);
+        if self.check_parent().is_ok() && remove_original(&self.path, self.id, bytes).is_ok() {
+            self.reservation.confirm_removed();
         }
     }
 }
 
 fn remove_original(path: &Path, id: FileId, bytes: &[u8]) -> Result<(), QueueError> {
+    if !crate::queue::publication_budget::root::file(path) {
+        return Err(QueueError::PublicationCapacity);
+    }
     let _original = verified_file(path, id, bytes, bytes.len())?;
     fs::remove_file(path)?;
     Ok(())
@@ -49,6 +70,7 @@ fn acquire(
     path: &Path,
     create: fn(&Path) -> io::Result<File>,
     mut available: impl FnMut(FileId) -> bool,
+    reservation: &mut crate::queue::publication_budget::Reservation<'_>,
 ) -> Result<(PathBuf, FileId, File), QueueError> {
     path.file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho sem nome"))?;
@@ -69,6 +91,8 @@ fn acquire(
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error.into()),
         };
+        // A criação já consumiu a reserva, mesmo se a identidade falhar.
+        reservation.track_private();
         let id = identity(&file)?;
         if available(id) {
             return Ok((temporary, id, file));
@@ -79,6 +103,7 @@ fn acquire(
         reserved.push(verified_file(&temporary, id, &[], 0)?);
         drop(file);
         remove_original(&temporary, id, &[])?;
+        reservation.confirm_removed();
     }
     if !reserved.is_empty() {
         return Err(QueueError::BindingMismatch);
@@ -96,11 +121,18 @@ fn stage<'a>(
     create: fn(&Path) -> io::Result<File>,
     available: impl FnMut(FileId) -> bool,
 ) -> Result<(Candidate<'a>, File), QueueError> {
+    if !crate::queue::publication_budget::root::file(path) {
+        return Err(QueueError::PublicationCapacity);
+    }
     let parent = parent_id(path)?;
     let folder = path.parent().ok_or(QueueError::DocumentChanged)?;
     let retained =
         ObjectReference::directory(folder, parent).map_err(|_| QueueError::DocumentChanged)?;
-    let (temporary, id, file) = acquire(path, create, available)?;
+    let previous = crate::queue::publication_budget::account_previous(path)
+        .map_err(|_| QueueError::PublicationCapacity)?;
+    let mut reservation = crate::queue::publication_budget::reserve(bytes.len())
+        .ok_or(QueueError::PublicationCapacity)?;
+    let (temporary, id, file) = acquire(path, create, available, &mut reservation)?;
     let reference =
         ObjectReference::file(&temporary, id).map_err(|_| QueueError::DocumentChanged)?;
     let mut candidate = Candidate {
@@ -109,10 +141,19 @@ fn stage<'a>(
         parent,
         _folder: retained,
         _file: reference,
-        expected: Some(bytes),
+        reservation,
+        previous,
+        expected: Some(&[]),
     };
     // O escritor exclusivo fecha antes da tentativa de remover um prefixo.
     let mut writer = file;
+    if !candidate.reservation.permits(&writer, 0)? || writer.stream_position()? != 0 {
+        return Err(QueueError::DocumentChanged);
+    }
+    if !candidate.reservation.prepare(&writer)? {
+        return Err(QueueError::PublicationCapacity);
+    }
+    candidate.expected = Some(bytes);
     if let Err(error) = writer.write_all(bytes) {
         candidate.expected = writer
             .stream_position()
@@ -122,6 +163,9 @@ fn stage<'a>(
         return Err(error.into());
     }
     writer.sync_all()?;
+    if !candidate.reservation.permits(&writer, bytes.len())? {
+        return Err(QueueError::PublicationCapacity);
+    }
     candidate.check_parent()?;
     Ok((candidate, writer))
 }
@@ -130,10 +174,11 @@ fn stage<'a>(
 pub(in crate::queue) fn replace_file(
     path: &Path,
     text: &str,
+    previous_len: Option<usize>,
     create: fn(&Path) -> io::Result<File>,
     prepare: impl FnOnce(FileId) -> Result<(), QueueError>,
 ) -> Result<(FileId, File), QueueError> {
-    replace_available(path, text, create, |_| true, prepare)
+    replace_available(path, text, previous_len, create, |_| true, prepare)
 }
 
 /// Só a escolha do objeto vazio pode avançar para o nome seguinte.
@@ -141,6 +186,7 @@ pub(in crate::queue) fn replace_file(
 pub(super) fn replace_available(
     path: &Path,
     text: &str,
+    previous_len: Option<usize>,
     create: fn(&Path) -> io::Result<File>,
     available: impl FnMut(FileId) -> bool,
     prepare: impl FnOnce(FileId) -> Result<(), QueueError>,
@@ -151,8 +197,13 @@ pub(super) fn replace_available(
     prepare(id)?;
     candidate.check_parent()?;
     let original = verified_file(&candidate.path, id, bytes, bytes.len())?;
+    if !candidate.reservation.permits(&original, bytes.len())? {
+        return Err(QueueError::PublicationCapacity);
+    }
+    candidate.check_capacity()?;
     drop(writer);
     fs::rename(&candidate.path, path)?;
+    candidate.reservation.published(previous_len);
     candidate.expected = None;
     Ok((id, original))
 }

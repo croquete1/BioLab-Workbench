@@ -3,14 +3,14 @@
 mod continuity;
 #[path = "contracts/custodian.rs"]
 mod custodian;
-#[path = "contracts/disposable.rs"]
-mod disposable;
 #[path = "../../examples/support/fixture_log.rs"]
 mod envelope;
 #[path = "contracts/limits.rs"]
 mod limits;
 #[path = "contracts/review.rs"]
 mod review;
+#[path = "../fixtures/scratch_capacity.rs"]
+pub(crate) mod schedule;
 
 use super::{run_fixture, stop_waiting_fixture, Invocation};
 use biolab_core::exchange::{ExchangeError, Status, MAX_PAYLOAD_BYTES};

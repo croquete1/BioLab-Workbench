@@ -40,3 +40,39 @@ A aplicação visual, a política de execução, as reservas e os adaptadores ci
 - **Registo de execução:** ID de tarefa, âmbito, aprovação, versão/commit, parâmetros, inputs/outputs, hash, duração, uso de recursos, estado, erro e referência científica.
 - **Estados de execução:** em fila, em curso, concluído, falhou, cancelado e interrompido. **Estados de interpretação:** não avaliado, inconclusivo, consistente/inconsistente com referência; nunca “medicamento aprovado”.
 - **Modelo de ameaça inicial:** código de terceiros, conteúdo externo malicioso, fuga de dados, consumo de recursos, resultados adulterados e utilização indevida. Operações privilegiadas e funções de risco fora do âmbito inicial.
+
+## Confinamento do leitor de medições
+
+O [ADR-002](ADR-002.md) propõe um leitor Linux separado sem escrita. O supervisor mantém o saldo e as entradas até à validação final. A [operação](WORKSPACE.md#medição-com-leitor-separado) é optativa e recusa um volume não qualificado.
+
+## Decisão F02.3 sobre reservas nativas
+
+A revisão técnica não independente foi autorizada pelo proprietário para as correções de quotas e isolamento da F02.3. O merge fica com o proprietário. Mantêm-se a revisão posterior, a validação por plataforma e as restrições de execução e divulgação científica.
+
+O núcleo mantém a proibição de código Rust inseguro. A biblioteca própria biolab-native-quota 0.1.0 (Apache-2.0) isola a interface nativa. Em Windows usa eventos nomeados globais sem herança e FileStandardInfo no identificador do ficheiro. Em Linux x86-64 reserva nomes abstratos AF_UNIX no espaço de nomes de rede com descritores CLOEXEC, sem escuta nem troca de mensagens. O último fecho liberta cada posição. Um processo externo pode ocupar nomes e causar recusa de serviço. Os nomes não concedem permissões. A indisponibilidade da primitiva recusa a reserva.
+
+Os cinco benchmarks que gravam entradas sintéticas usam a mesma reserva que as publicações. A [pasta por caso](WORKSPACE.md#entradas-temporárias-dos-benchmarks) admite apenas os conjuntos de nomes fixados por esses produtores. A limpeza seletiva substitui a remoção recursiva. O perfil instalado ignora o diretório temporário indicado pelo ambiente para estas entradas.
+
+A publicação Python em lote partilha com a fila a reserva ativa e, em instalação protegida, o registo persistente. O conjunto tem até quatro membros e reserva uma unidade adicional para a pasta. Esta provisão não mede todos os metadados do sistema de ficheiros. Continua a ser necessária uma quota externa sobre o volume e o isolamento dos outros escritores.
+
+O contador local isolado permitia duplicar o orçamento. Um ficheiro de coordenação por pasta não abrange outras filas e exige reconciliar substituições e resíduos. As posições nativas dispensam um serviço, mas custam até 672 identificadores por domínio. Validar a ABI e a libertação após falha em cada plataforma. A fronteira não se estende entre espaços de nomes Linux, máquinas ou versões antigas. Antes da atualização, terminar donos antigos e reconciliar os objetos retidos. O formato persistente não muda.
+
+O publicador Python usa o mesmo domínio de 640 posições de 64 KiB do Rust. Liga diretamente às APIs nativas para manter as CLI autónomas, sem lançar um auxiliar nem instalar um serviço. Exige ensaio de compatibilidade entre linguagens. Antes da escrita confirma a alocação no descritor com FileAllocationInfo ou fallocate com KEEP_SIZE. Mede novamente após escrita, sincronização e reabertura. Confere a identidade, o número de ligações e os bytes antes de remover o temporário. A recusa pode deixar resíduos para reconciliação. As verificações por caminho pressupõem uma pasta privada estável. O [perfil instalado](WORKSPACE.md#perfil-de-publicação-instalado) vincula a pasta de saída e o registo persistente Rust. A árvore de desenvolvimento conserva apenas as reservas ativas. Continua necessária uma fronteira física administrada que abranja todas as raízes, metadados e escritores.
+
+A reserva cobre escritores cooperantes durante a operação. O limite de armazenamento total, incluindo históricos já publicados, metadados, perfis, picos e resíduos após falha, exige ainda uma quota física do volume e isolamento de todos os escritores. A F02.3 continua aberta.
+
+### Decisão F02.3 sobre continuidade das reservas
+
+Fixar apenas o caminho permitia começar com outro registo válido após reinício e publicar noutro volume. A [compilação operacional](QUEUE.md#reservas-persistentes-entre-pastas) passa a exigir também a identidade da raiz, da pasta do saldo e do próprio registo. A opção de configuração em execução permitiria redirecionar escritores. O custo da fixação é recompilar por domínio e após mudança dos objetos. A criação administrativa de saldos exige ferramenta separada da instalação operacional. Permanecem necessárias proteção de diretórios e montagens, controlo externo de acessos e quota de volume. A conferência por caminho não é atómica com a operação seguinte e não deteta reposição de bytes no mesmo objeto nem reutilização de identificadores.
+
+Exigir um [registo fixo por domínio](QUEUE.md#reservas-persistentes-entre-pastas) nas publicações, nos marcadores das áreas, nas extensões temporárias e no produtor. Sem `debug_assertions` é obrigatório fixar o caminho comum na compilação e provisioná-lo antes das reservas. Só em desenvolvimento se admite a alternativa portátil junto do executável. Em produção o supervisor entrega bytes sob custódia e recusa a interface antiga de arranque por caminho. A enumeração isolada perde as pastas desconhecidas. Uma lista persistente de caminhos permitiria dirigir leituras para locais externos. O registo guarda apenas a versão, identidades da pasta e do ficheiro, e 640 células de 64 KiB de capacidade cada. As células ocupadas formam um prefixo. Cada transação bloqueia o ficheiro, confere o saldo, atualiza apenas as células necessárias e sincroniza antes de devolver o controlo. Cada processo mantém o total das suas próprias reservas. A espera pelo bloqueio é limitada. Leituras divergentes ou falhas de sincronização bloqueiam alterações. O registo adicional facultativo mantém a exclusão durante a sessão inteira. Sem novos serviços ou dependências.
+
+Verificar concorrência, cópia, formato inválido, saída abrupta a meio de uma escrita e reinício noutra pasta. O teste usa uma fila sintética. A manutenção exige reconciliação externa das dívidas antigas. A reinstalação noutro diretório exige transferir o controlo de capacidade antes de mudar de domínio. Falta provar o confinamento e a quota do volume em ambos os sistemas.
+
+### Conferência de volume na transação Rust
+
+A [biblioteca nativa](../src/native-quota/lib.rs) consulta o objeto do registo já bloqueado. Em Linux x86-64 de 64 bits usa [fstatfs](https://man7.org/linux/man-pages/man2/statfs.2.html), os indicadores da montagem e o identificador em fdinfo. A família ext partilha um identificador, pelo que a verificação de ext4 na instalação e a proteção da montagem continuam necessárias. Em Win64 obtém o GUID pelo [identificador aberto](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfinalpathnamebyhandlew) e consulta a capacidade real da raiz. Requer Windows com GetDiskSpaceInformationW. Os dois percursos recusam mais de 40 MiB e exigem igualdade com o valor fixado. Uma falha bloqueia a transação, incluindo devoluções incertas. Mantém-se a exigência de supervisão externa dos processos, das montagens e de todos os acessos fora da fila.
+
+### Controlo externo de recursos
+
+Na [política de publicação](ADR-002.md#limites-externos-de-publicação) o sistema operativo limita o grupo. Rust e Python recusam limites ausentes, excessivos ou instáveis. O núcleo mantém a proibição de Rust inseguro. A biblioteca nativa concentra as duas consultas Win64 com comprimentos conferidos. A observação do grupo não autentica o controlador.

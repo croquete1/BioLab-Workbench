@@ -58,7 +58,39 @@ fn a_failed_strict_creation_cannot_be_reinterpreted_as_an_empty_legacy_queue() {
 
 #[test]
 fn recycled_objects_are_held_empty_until_a_distinct_publication_is_ready() {
+    crate::queue::publication_budget::check_contention();
     let home = TaskWorkspace::create(&std::env::temp_dir(), "recycled").unwrap();
+    let probe = home.path().join("allocation");
+    // O novo dono não dispõe das reservas do processo anterior.
+    let old = home.path().join("queue.tmp-4294967294-0");
+    let history = home.path().join(".biolab-history-1-a-0.tmp");
+    fs::write(&old, [1u8; 65537]).unwrap();
+    fs::write(&history, []).unwrap();
+    for _ in 0..2 {
+        let prior = crate::queue::publication_budget::account_previous(&probe)
+            .unwrap()
+            .unwrap();
+        assert!(prior.bound >= 3 * 65536);
+        assert_eq!(fs::read(&old).unwrap(), [1u8; 65537]);
+        assert_eq!(fs::metadata(&history).unwrap().len(), 0);
+    }
+    fs::remove_file(old).unwrap();
+    fs::remove_file(history).unwrap();
+    assert!(crate::queue::publication_budget::account_previous(&probe)
+        .unwrap()
+        .is_none());
+    {
+        let mut file = create_exclusive(&probe).unwrap();
+        let lease = crate::queue::publication_budget::reserve(65537).unwrap();
+        assert!(!lease.ready(&file).unwrap());
+        assert!(lease.prepare(&file).unwrap());
+        assert_eq!(file.metadata().unwrap().len(), 0);
+        assert!(lease.ready(&file).unwrap());
+        file.write_all(b"owned").unwrap();
+        assert!(!lease.prepare(&file).unwrap());
+    }
+    assert_eq!(fs::read(&probe).unwrap(), b"owned");
+    fs::remove_file(probe).unwrap();
     let path = home.path().join("queue");
     fs::write(&path, "original").unwrap();
     let occupied = name(&path, 1);
@@ -69,6 +101,7 @@ fn recycled_objects_are_held_empty_until_a_distinct_publication_is_ready() {
     let (published, _handle) = replace_available(
         &path,
         "replacement",
+        None,
         create_exclusive,
         |id| {
             assert!(ids.insert(id));
@@ -104,6 +137,7 @@ fn occupied_names_and_recycled_ids_share_the_original_budget_without_replay() {
     let result = replace_available(
         &path,
         "unpublished",
+        None,
         create_exclusive,
         |id| {
             assert!(ids.insert(id));
@@ -118,6 +152,7 @@ fn occupied_names_and_recycled_ids_share_the_original_budget_without_replay() {
     let failed = replace_available(
         &path,
         "unpublished",
+        None,
         create_exclusive,
         |_| {
             calls += 1;
@@ -140,12 +175,24 @@ fn a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection()
         Ok(file)
     }
     let home = TaskWorkspace::create(&std::env::temp_dir(), "uncertain").unwrap();
+    let probe = home.path().join("probe");
+    let mut lease = crate::queue::publication_budget::reserve(1).unwrap();
+    let rejected = super::acquire(&probe, create_exclusive, |_| false, &mut lease);
+    assert!(matches!(rejected, Err(QueueError::BindingMismatch)));
+    assert!(!lease.removal_pending());
+    assert!(!name(&probe, 0).exists());
+    let uncertain = super::acquire(&probe, changed, |_| false, &mut lease);
+    assert!(matches!(uncertain, Err(QueueError::FileTooLarge)));
+    assert_eq!(fs::read(name(&probe, 0)).unwrap(), b"foreign");
+    assert!(lease.removal_pending());
+    drop(lease);
     let path = home.path().join("queue");
     fs::write(&path, "original").unwrap();
     let mut calls = 0;
     let result = replace_available(
         &path,
         "unpublished",
+        None,
         changed,
         |_| {
             calls += 1;
@@ -156,5 +203,58 @@ fn a_rejected_candidate_with_unexpected_bytes_is_preserved_and_stops_selection()
     assert!(result.is_err());
     assert_eq!(calls, 1);
     assert_eq!(fs::read(name(&path, 0)).unwrap(), b"foreign");
+    let result = replace_available(
+        &path,
+        "unpublished",
+        None,
+        changed,
+        |_| true,
+        |_| panic!("unexpected content"),
+    );
+    assert!(matches!(result, Err(QueueError::DocumentChanged)));
+    assert_eq!(fs::read(name(&path, 1)).unwrap(), b"foreign");
+    crate::queue::history::Destination::check_discard(home.path());
     assert_eq!(fs::read(path).unwrap(), b"original");
+}
+
+#[test]
+fn rechecks_temporary_capacity_before_initial_and_replacement_publication() {
+    let owner = TaskWorkspace::create(&std::env::temp_dir(), "late-residue").unwrap();
+    let path = owner.path().join("queue");
+    let residue = owner.path().join(".biolab-history-1-a-0.tmp");
+    let python = owner.path().join(".biolab-output-other.tmp");
+    let staged = super::InitialDocument::stage(&path, b"initial").unwrap();
+    fs::write(&python, b"report").unwrap();
+    assert!(matches!(
+        staged.publish(),
+        Err(QueueError::PublicationCapacity)
+    ));
+    assert!(!path.exists());
+    assert_eq!(fs::read(&python).unwrap(), b"report");
+    fs::remove_file(python).unwrap();
+    let baseline = fs::read_dir(owner.path()).unwrap().count();
+    let staged = super::InitialDocument::stage(&path, b"initial").unwrap();
+    fs::write(&residue, b"other").unwrap();
+    assert!(matches!(
+        staged.publish(),
+        Err(QueueError::PublicationCapacity)
+    ));
+    assert!(!path.exists());
+    assert_eq!(fs::read(&residue).unwrap(), b"other");
+    assert_eq!(fs::read_dir(owner.path()).unwrap().count(), baseline + 1);
+
+    fs::write(&path, b"original").unwrap();
+    let grown = vec![1u8; 65537];
+    let result = super::replace_file(&path, "next", None, create_exclusive, |_| {
+        fs::write(&residue, &grown)?;
+        Ok(())
+    });
+    assert!(matches!(result, Err(QueueError::PublicationCapacity)));
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+    assert_eq!(fs::read(&residue).unwrap(), grown);
+    assert_eq!(fs::read_dir(owner.path()).unwrap().count(), baseline + 2);
+
+    super::replace_file(&path, "next", None, create_exclusive, |_| Ok(())).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"next");
+    assert_eq!(fs::read(residue).unwrap(), grown);
 }

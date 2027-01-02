@@ -22,6 +22,7 @@ fn initial(site: &Site) -> Vec<u8> {
 
 #[test]
 fn the_private_copy_is_exclusive_before_any_interruption_and_stays_with_its_plan() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::running();
     let target = site.path.with_file_name("before.tsv");
     let before = initial(&site);
@@ -63,6 +64,7 @@ fn the_private_copy_is_exclusive_before_any_interruption_and_stays_with_its_plan
 
 #[test]
 fn changing_the_source_or_destination_folder_during_review_writes_neither_copy_nor_decision() {
+    let _capacity = crate::scratch::capacity();
     for source in [false, true] {
         let site = Site::running();
         let folder = site.path.with_file_name("folder");
@@ -84,6 +86,7 @@ fn changing_the_source_or_destination_folder_during_review_writes_neither_copy_n
 
 #[test]
 fn replacement_relink_or_edit_after_saving_blocks_even_the_opening_interruption() {
+    let _capacity = crate::scratch::capacity();
     for change in ["gone", "copy", "relink", "edited", "parent"] {
         let site = Site::running();
         let folder = site.path.with_file_name("folder");
@@ -129,6 +132,7 @@ fn replacement_relink_or_edit_after_saving_blocks_even_the_opening_interruption(
 
 #[test]
 fn a_concurrent_recovery_prevents_an_outdated_copy_and_keeps_a_published_one() {
+    let _capacity = crate::scratch::capacity();
     for already_saved in [false, true] {
         let site = Site::running();
         let target = site.path.with_file_name("before.tsv");
@@ -155,6 +159,7 @@ fn a_concurrent_recovery_prevents_an_outdated_copy_and_keeps_a_published_one() {
 
 #[test]
 fn shared_storage_excludes_both_subtrees_and_never_uses_a_copy_to_authorise_retry() {
+    let _capacity = crate::scratch::capacity();
     let (site, _contract, mut store) = shared_site();
     let attempt = store.start(&[1]).unwrap().pop().unwrap();
     drop(store);

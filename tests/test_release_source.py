@@ -529,17 +529,31 @@ class WriteReleaseTests(unittest.TestCase):
             return original(descriptor)
         return fsync
 
+    def test_racing_destination_is_never_replaced_or_removed(self):
+        from unittest.mock import patch
+        link = os.link
+
+        def race(source, target):
+            Path(target).write_bytes(b"external")
+            return link(source, target)
+
+        with patch.object(os, "link", race), self.assertRaises(FileExistsError):
+            release_source.write_release(self.ARTIFACTS, self.output)
+        remaining, = self.output.iterdir()
+        self.assertEqual(remaining.read_bytes(), b"external")
+        self.assertFalse((self.output / "SHA256SUMS").exists())
+
     def test_sha256sums_is_published_last(self):
         order = []
-        original = Path.rename
-        def rename(path, target):
+        original = os.link
+        def link(path, target):
             order.append(Path(target).name)
             return original(path, target)
-        Path.rename = rename
+        os.link = link
         try:
             release_source.write_release(self.ARTIFACTS, self.output)
         finally:
-            Path.rename = original
+            os.link = original
         self.assertEqual(order[-1], 'SHA256SUMS')
         self.assertEqual({path.name: path.read_bytes() for path in self.output.iterdir()},
                          self.ARTIFACTS)
@@ -688,6 +702,9 @@ class ReleaseSourceTests(unittest.TestCase):
         self.assertEqual(root['licenses'], [{'license': {'id': 'Apache-2.0'}}])
         self.assertIn({'name': 'biolab:commit', 'value': self.commit}, root['properties'])
         found = {(item['name'], item['version']): item for item in sbom['components']}
+        native = found.pop(('biolab-native-quota', '0.1.0'))
+        self.assertEqual(native['licenses'], [{'license': {'id': 'Apache-2.0'}}])
+        self.assertIn({'name': 'biolab:commit', 'value': self.commit}, native['properties'])
         self.assertEqual(set(found), set(release_source.DEPENDENCIES))
         for key, item in found.items():
             self.assertEqual(item['licenses'], [{'expression': release_source.DEPENDENCIES[key][0]}])
@@ -709,7 +726,7 @@ class ReleaseSourceTests(unittest.TestCase):
                            ('lockfile v3', LOCK.replace('version = 4', 'version = 3', 1)),
                            # Mesmo conjunto de pacotes, grafo ou referências diferentes.
                            ('sem aresta própria', LOCK.replace(
-                               'dependencies = [\n "winapi-util",\n]\n', '', 1)),
+                               'dependencies = [\n "biolab-native-quota",\n "winapi-util",\n]\n', '', 1)),
                            ('aresta trocada', LOCK.replace(' "windows-sys",\n', ' "windows-link",\n', 1)),
                            ('aresta duplicada', LOCK.replace(
                                ' "windows-sys",\n', ' "windows-sys",\n "windows-sys",\n', 1)),
@@ -722,7 +739,7 @@ class ReleaseSourceTests(unittest.TestCase):
                            ('campo extra', LOCK.replace(
                                'name = "windows-link"\n', 'name = "windows-link"\nextra = 1\n', 1)),
                            ('tipo inesperado', LOCK.replace(
-                               'dependencies = [\n "winapi-util",\n]', 'dependencies = "winapi-util"', 1)),
+                               'dependencies = [\n "biolab-native-quota",\n "winapi-util",\n]', 'dependencies = "winapi-util"', 1)),
                            ('secção extra', LOCK + '\n[metadata]\nx = "y"\n'),
                            ('checksum de outro pino', LOCK.replace(
                                'c2a7b1c03c876122', 'c2a7b1c03c876123', 1))):

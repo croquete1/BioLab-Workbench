@@ -1,5 +1,7 @@
 """Executar Cargo test no CI e conferir cobertura dos alvos Rust observados."""
 import argparse
+import json
+from pathlib import Path
 import os
 from io import StringIO
 import re
@@ -13,16 +15,18 @@ from .cli_exit import exit_cli, write_complete
 # CI #288 (49779560672) e delta de #218 (49770292981), três toolchains.
 # Identidades exteriores esperadas após a separação de relatórios de filhos.
 MIN_PASSED = {
-    'src/lib.rs': 163, 'src/main.rs': 33, 'tests/adapter_cli.rs': 7,
+    'src/lib.rs': 169, 'src/main.rs': 33, 'tests/adapter_cli.rs': 7,
     'tests/canonical_properties.rs': 7, 'tests/comparison_cli.rs': 11,
     'tests/evidence_cli.rs': 5, 'tests/exchange_log_cli.rs': 12,
     'tests/manifest_cli.rs': 11, 'tests/metadata_baseline.rs': 1,
     'tests/queue.rs': 63, 'tests/queue_cli.rs': 84, 'tests/workspace.rs': 31,
-    'tests/exchange_process.rs': 133, 'tests/recovery.rs': 145,
+    'tests/exchange_process.rs': 58, 'tests/exchange_disposable.rs': 75, 'tests/recovery.rs': 54,
+    'tests/recovery_scratch.rs': 34, 'tests/recovery_tracked.rs': 57,
+    'tests/scratch_limit.rs': 1,
     'doc:biolab_core': 0,
 }
 WINDOWS_FLOORS = {
-    'src/lib.rs': 165, 'tests/queue.rs': 61, 'tests/workspace.rs': 29, 'tests/recovery.rs': 144,
+    'src/lib.rs': 171, 'tests/queue.rs': 61, 'tests/workspace.rs': 29, 'tests/recovery_tracked.rs': 56,
 }
 IGNORED = {
     'tests/exchange_log_cli.rs': {
@@ -250,6 +254,36 @@ def _run_logged(command, stream):
     return status, output.getvalue()
 
 
+def target_runner():
+    # O formato de lista preserva espaços e não usa uma shell.
+    script = Path(__file__).resolve().with_name('ci_rust_target.py')
+    args = [sys.executable, '-I', '-S', '-B', str(script)]
+    return 'target."cfg(all())".runner = ' + json.dumps(args, ensure_ascii=False)
+
+
+def _failure_summary(output, platform, toolchain, status):
+    """Só identificar alvos e testes conhecidos. O código de saída continua decisivo."""
+    version = toolchain if toolchain in ('1.89.0', '1.90.0', '1.100.1') else 'local'
+    prefix = f'CI Rust: versão={version} cargo={status}'
+    required = required_successes(platform)
+    target = None
+    try:
+        for raw in physical_lines(output):
+            line = raw.strip()
+            match = TARGET.fullmatch(line)
+            if match:
+                target = match[1].replace('\\', '/')
+            elif line.startswith(('Running ', 'Doc-tests ', 'test result:')):
+                target = None
+            elif target in required and line.startswith('test ') and line.endswith(' ... FAILED'):
+                name = line[5:-len(' ... FAILED')]
+                if name in required[target]:
+                    return f'{prefix} alvo={target} teste={name}'
+    except ValueError:
+        pass
+    return f'{prefix} teste não identificado'
+
+
 def run_cargo(toolchain=None, *, platform=None, stream=None):
     platform = sys.platform if platform is None else platform
     stream = sys.stdout if stream is None else stream
@@ -265,9 +299,11 @@ def run_cargo(toolchain=None, *, platform=None, stream=None):
             _publish(stream, 'CI Rust: referência de cobertura incoerente; Cargo não iniciado.\n')
             return 1
         command = ['cargo'] + (['+' + toolchain] if toolchain is not None else [])
-        command += ['test', '--locked', '--offline', '--color', 'never']
+        command += ['test', '--locked', '--offline', '--color', 'never',
+                    '--config', target_runner()]
         status, output = _run_logged(command, stream)
         if status:
+            _publish(stream, '\n' + _failure_summary(output, platform, toolchain, status) + '\n')
             return 1
         try:
             totals = verify_output(output, platform)

@@ -204,6 +204,8 @@ fn loss_of_every_custodian_preserves_the_interrupted_queue_and_partial_output() 
         .args(["--exact", OWNER_CASE])
         .env_clear()
         .env(CHILD_ENV, "hold")
+        .env("RUST_TEST_NOCAPTURE", "1")
+        .stderr(Stdio::inherit())
         .current_dir(session.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null());

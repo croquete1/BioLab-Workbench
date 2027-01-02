@@ -45,7 +45,12 @@ fn terminate(point: &str) -> ! {
         "cancel-after" => Stop::SecondAfter,
         _ => panic!("ponto inesperado"),
     });
-    let _ = plan.record();
+    if let Err(failure) = plan.record() {
+        panic!(
+            "falha antes da paragem em {point}: {:?} {:?}",
+            failure.stage, failure.cause
+        );
+    }
     panic!("faltou terminar o processo")
 }
 

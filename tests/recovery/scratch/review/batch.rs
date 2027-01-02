@@ -13,6 +13,7 @@ fn plan(site: &Site, items: &[RecoveryItem]) -> RecoveryPlan {
 
 #[test]
 fn replacing_a_reviewed_directory_blocks_all_phases_including_the_interruption() {
+    let _capacity = crate::scratch::capacity();
     for name in ["slots", "delivery"] {
         let (site, _, mut queue) = shared_site();
         let _attempt = queue.start(&[1]).unwrap();
@@ -45,6 +46,7 @@ fn replacing_a_reviewed_directory_blocks_all_phases_including_the_interruption()
 
 #[test]
 fn full_selection_rejects_stale_versions_duplicates_and_unrelated_publications() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     let keys = (1..=MAX_SLOTS + 1)

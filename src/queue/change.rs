@@ -150,6 +150,7 @@ impl ChangeReview {
         self.history = Some(
             HistoryPlan::new(
                 &self.snapshot,
+                &self.path,
                 self.origin.observed_ids(),
                 decision,
                 previous,

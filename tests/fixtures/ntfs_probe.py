@@ -22,6 +22,15 @@ WRITE_THROUGH = 0x80000000
 ROOT = "BioLab-F02"
 
 
+class SpaceMismatch(ObservationError):
+    """Contadores do volume de ensaio, sem caminhos ou dados externos."""
+
+    def __init__(self, expected: int, observed: int):
+        super().__init__("unexpected free space")
+        self.expected = expected
+        self.observed = observed
+
+
 class Unavailable(ObservationError):
     """O ambiente não fornece o volume pedido."""
 
@@ -41,7 +50,8 @@ class _Information(ctypes.Structure):
 def _space(info: _Information) -> tuple[int, int, int]:
     cluster = info.sectors * info.bytes_per_sector
     total, free = info.total * cluster, info.free * cluster
-    if not (512 <= cluster <= SIZE and SIZE % cluster == 0
+    if not (info.bytes_per_sector >= 512
+            and 512 <= cluster <= SIZE and SIZE % cluster == 0
             and CAPACITY < total <= MAX_VOLUME and 0 <= free <= min(total, CAPACITY + SIZE)
             and info.free == info.caller_free and info.total == info.caller_total
             and not (info.pool_unavailable or info.caller_pool_unavailable or info.pool)):
@@ -99,24 +109,30 @@ class Volume:
     extra: int
     identity: tuple[int, int]
 
+    def _confirm(self, site) -> None:
+        require(self.native == "\\\\?\\Volume{" + site.guid + "}\\")
+        require((site.serial, site.index) == self.identity)
+
+    def check_folder(self) -> None:
+        from tests.fixtures import volume_windows
+
+        with volume_windows.directory(self.folder) as site:
+            self._confirm(site)
+
     def check(self, *, expected_free: int) -> None:
         from tests.fixtures import extent_windows as files, volume_windows
 
         with volume_windows.directory(self.folder) as site:
-            require(self.native == "\\\\?\\Volume{" + site.guid + "}\\")
-            require((site.serial, site.index) == self.identity)
+            self._confirm(site)
             total, free, cluster = _query(self.native)
             require((total, cluster) == (self.total, self.cluster))
             require(expected_free in (0, SIZE, CAPACITY))
+            if expected_free in (0, SIZE) and free != expected_free:
+                raise SpaceMismatch(expected_free, free)
             if expected_free == 0:
-                require(free == 0)
                 _overflow(files._api(), self.extra, cluster)
                 require(_query(self.native) == (total, 0, cluster))
-            elif expected_free == SIZE:
-                # Só a extensão do supervisor foi libertada. Os 31 objetos
-                # do dono da fila continuam no mesmo volume.
-                require(free == SIZE)
-            elif free < CAPACITY:
+            elif expected_free == CAPACITY and free < CAPACITY:
                 raise Unavailable("insufficient free storage")
             with volume_windows.directory(self.folder) as current:
                 require(current == site)
@@ -163,6 +179,9 @@ def _candidate(letter: str) -> Iterator[_Candidate]:
             stage = "capacidade e espaço livre"
             total, free, cluster = _query(native)
             require(free >= CAPACITY)
+            stage = "permissões de criação na pasta de ensaio"
+            with volume_windows.directory(folder, check_creation=True) as writable:
+                require(writable == site)
         except (OSError, RuntimeError) as error:
             blocked = Unavailable("dedicated volume unavailable")
             blocked.stage = stage
@@ -208,3 +227,9 @@ def prepared(letter: str) -> Iterator[Volume]:
             files._check(kernel.CloseHandle(handle))
             files._closed(path)
         require(not os.listdir(folder))
+        # Com CAPACITY só consultamos o volume e a pasta, sem usar o
+        # identificador já fechado da escrita adicional.
+        try:
+            volume.check(expected_free=CAPACITY)
+        except Unavailable as error:
+            raise ObservationError("volume observation lost after cleanup") from error

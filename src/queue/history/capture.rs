@@ -99,14 +99,14 @@ impl Prepared<'_> {
         Ok(output)
     }
 
-    pub(super) fn check_capacity(&self) -> Result<(), HistoryError> {
+    pub(super) fn check_capacity(&self) -> Result<usize, HistoryError> {
         let expected = self.expected.as_ref().ok_or(HistoryError::Format)?;
         let mut ids = expected.observed_ids;
         // A identidade do documento novo só existe depois da substituição.
         // Reservar o maior comprimento possível no mesmo volume.
         ids[2].1 = u64::MAX;
         self.encode(&expected.snapshot, ids, expected.steps.len())
-            .map(drop)
+            .map(|encoded| encoded.len())
     }
 
     pub(super) fn encode(

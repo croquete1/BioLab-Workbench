@@ -5,14 +5,13 @@ não mede arranque de processo, I/O a frio, RSS ou trabalho científico.
 """
 import argparse
 import json
-from pathlib import Path
 import platform
 import statistics
 import sys
-import tempfile
 import time
 import tracemalloc
 
+from .benchmark_inputs import temporary_inputs
 from . import demo_panel, metadata_report as mr, package_verify, queue_summary as qs
 from .benchmark_queue_compare import canonical, fixture
 
@@ -53,15 +52,15 @@ def benchmark_case(count, samples=SAMPLES):
         raise ValueError('Parâmetros fora dos limites.')
     if tracemalloc.is_tracing():
         raise RuntimeError('Executar sem tracemalloc ativo.')
-    with tempfile.TemporaryDirectory() as directory:
-        root = Path(directory)
+    with temporary_inputs({
+        'input': canonical(envelope()),
+        'previous': canonical(fixture(count, 0, False)),
+        'current': canonical(fixture(count, count // 4, True)),
+    }) as root:
         args = argparse.Namespace(input=root / 'input', inventory=None, inventory_kind='inventory',
                                   adapter=None, queue=root / 'current',
                                   previous_queue=root / 'previous', exchange_summary=None, nvidia=None, structured_inventory=False,
                                   format='zip')
-        args.input.write_bytes(canonical(envelope()))
-        args.previous_queue.write_bytes(canonical(fixture(count, 0, False)))
-        args.queue.write_bytes(canonical(fixture(count, count // 4, True)))
         previous_bytes = args.previous_queue.stat().st_size
         current_bytes = args.queue.stat().st_size
         expected = retained_export(args)

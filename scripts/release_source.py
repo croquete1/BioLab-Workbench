@@ -22,8 +22,10 @@ from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 if __package__:
     from .cli_exit import exit_cli, report_error, write_output
+    from .workspace_output import output_batch
 else:
     from cli_exit import exit_cli, report_error, write_output
+    from workspace_output import output_batch
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXED_DATE = (1980, 1, 1, 0, 0, 0)
@@ -58,10 +60,14 @@ CRATES_IO = 'registry+https://github.com/rust-lang/crates.io-index'
 # até a tabela e esta fronteira serem revistas.
 # Blocos completos revistos do Cargo.lock (fonte, checksum e arestas), iguais
 # ao contrato de tests/test_dependency_lock.py. O pacote próprio depende só de
-# winapi-util. Um commit com o mesmo conjunto de pacotes mas outras arestas,
+# winapi-util e do módulo local de quotas. Um commit com o mesmo conjunto de pacotes mas outras arestas,
 # outro checksum ou campos extra é recusado, para o grafo do SBOM nunca divergir.
-REVIEWED_ROOT_DEPENDENCIES = ['winapi-util']
+NATIVE = 'biolab-native-quota'
+LOCAL = {NATIVE: {'path': 'src/native-quota', 'version': '=0.1.0'}}
+NATIVE_BLOCK = {'name': NATIVE, 'version': '0.1.0'}
+REVIEWED_ROOT_DEPENDENCIES = [NATIVE, 'winapi-util']
 REVIEWED_LOCK_PACKAGES = [
+    NATIVE_BLOCK,
     {'name': 'winapi-util', 'version': '0.1.11', 'source': CRATES_IO,
      'checksum': 'c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22',
      'dependencies': ['windows-sys']},
@@ -252,6 +258,22 @@ def package_version(files):
         raise ValueError('script de compilação implícito não revisto')
     manifest = tomllib.loads(files['Cargo.toml'].decode('utf-8'))
     validate_manifest_dependencies(manifest)
+    local = bool(manifest['dependencies'])
+    if local:
+        prefix = 'src/native-quota/'
+        if {path for path in files if path.startswith(prefix)} != {prefix+'Cargo.toml', prefix+'lib.rs'}:
+            raise ValueError('conteúdo nativo inesperado')
+        expected = {'package': dict(NATIVE_BLOCK, edition='2021', license='Apache-2.0',
+                                    publish=False, build=False, **{'rust-version': '1.89'}),
+                    'lib': {'path': 'lib.rs'}}
+        native = tomllib.loads(files[prefix+'Cargo.toml'].decode('utf-8'))
+        if (native != expected or native['package']['build'] is not False
+                or native['package']['publish'] is not False):
+            raise ValueError('manifesto nativo inesperado')
+    if 'Cargo.lock' in files:
+        entries = tomllib.loads(files['Cargo.lock'].decode('utf-8')).get('package', [])
+        if not isinstance(entries, list) or local != (NATIVE_BLOCK in entries):
+            raise ValueError('Cargo.lock incompatível com o manifesto local')
     package = manifest['package']
     version = package['version']
     if type(version) is not str or not re.fullmatch(VERSION_PATTERN, version):
@@ -262,7 +284,7 @@ def package_version(files):
 
 
 def validate_manifest_dependencies(manifest):
-    """Só a declaração revista: sem dependências comuns e winapi-util só em Windows."""
+    """Só a declaração revista: quota local opcional em revisões antigas e winapi-util só em Windows."""
     if manifest.keys() != MANIFEST_SECTIONS or not isinstance(manifest.get('package'), dict):
         raise ValueError('secções diferentes das revistas no Cargo.toml')
     package = manifest['package']
@@ -271,7 +293,7 @@ def validate_manifest_dependencies(manifest):
     if any(key in package and package[key] != value for key, value in
            (('edition', '2021'), ('rust-version', '1.89'))) or package.get('publish', False) is not False:
         raise ValueError('opções de compilação ou publicação não revistas no Cargo.toml')
-    if manifest['dependencies'] != {}:
+    if manifest['dependencies'] not in ({}, LOCAL):
         raise ValueError('dependências comuns não suportadas no Cargo.toml')
     if manifest.get('target') != MANIFEST_TARGETS:
         raise ValueError('dependências por alvo diferentes das revistas no Cargo.toml')
@@ -330,9 +352,10 @@ def build_sbom(lock_text, root_name, root_version, root_license, commit):
     lock = tomllib.loads(lock_text)
     if set(lock) != {'version', 'package'} or lock['version'] != 4:
         raise ValueError('versão ou estrutura do Cargo.lock não suportada')
+    local = isinstance(lock['package'], list) and NATIVE_BLOCK in lock['package']
     root_block = {'name': root_name, 'version': root_version,
-                  'dependencies': REVIEWED_ROOT_DEPENDENCIES}
-    expected = sorted([root_block, *REVIEWED_LOCK_PACKAGES],
+                  'dependencies': REVIEWED_ROOT_DEPENDENCIES if local else ['winapi-util']}
+    expected = sorted([root_block, *(REVIEWED_LOCK_PACKAGES if local else REVIEWED_LOCK_PACKAGES[1:])],
                       key=lambda block: (block['name'], block['version']))
     found = lock['package']
     if (not isinstance(found, list) or not all(isinstance(block, dict) for block in found)
@@ -342,7 +365,7 @@ def build_sbom(lock_text, root_name, root_version, root_license, commit):
         raise ValueError('Cargo.lock diferente da resolução revista (pacotes, grafo ou checksums)')
     packages = {(block['name'], block['version']): block for block in found}
     root_key = (root_name, root_version)
-    external = {key: value for key, value in packages.items() if key != root_key}
+    external = {key: value for key, value in packages.items() if key != root_key and key[0] != NATIVE}
     if set(external) != set(DEPENDENCIES):
         raise ValueError('dependências do Cargo.lock diferentes da tabela de licenças revista')
     by_name = {name: (name, version) for name, version in packages}
@@ -354,6 +377,11 @@ def build_sbom(lock_text, root_name, root_version, root_license, commit):
         return purl(*by_name[entry])
 
     components = []
+    if local:
+        components.append({'type': 'library', 'bom-ref': purl(NATIVE, '0.1.0'),
+                           'name': NATIVE, 'version': '0.1.0', 'purl': purl(NATIVE, '0.1.0'),
+                           'licenses': [{'license': {'id': 'Apache-2.0'}}],
+                           'properties': [{'name': 'biolab:commit', 'value': commit}]})
     for (name, version), package in sorted(external.items()):
         license_expression, platform = DEPENDENCIES[(name, version)]
         checksum = package.get('checksum', '')
@@ -421,7 +449,6 @@ def build_release(revision='HEAD', root=ROOT):
     return artifacts
 
 
-PARTIAL_SUFFIX = '.parcial'
 # SHA256SUMS é publicado por último: a sua presença marca o conjunto completo.
 PUBLISH_ORDER = lambda name: (name == 'SHA256SUMS', name)
 
@@ -437,42 +464,19 @@ def write_complete(stream, data):
 
 
 def write_release(artifacts, output):
-    """Cria um diretório novo e publica os três ficheiros, SHA256SUMS por último.
-
-    O diretório é adquirido com mkdir (falha se já existir, nunca é reutilizado
-    nem substituído). Cada membro é escrito como `<nome>.parcial`, sincronizado
-    e renomeado. Em caso de falha remove só o que esta execução criou, incluindo
-    o diretório, para que uma nova tentativa no mesmo destino funcione. Não é
-    atómico para quem observe o diretório durante a escrita: sem SHA256SUMS, o
-    conjunto está incompleto.
-    """
-    output.mkdir()
-    created = []
-    try:
-        for artifact in sorted(artifacts, key=PUBLISH_ORDER):
-            partial = output / f'{artifact}{PARTIAL_SUFFIX}'
-            # Sem buffer: cada write devolve os bytes efetivamente aceites, e uma
-            # escrita curta continua até ao fim em vez de publicar um membro truncado.
-            with partial.open('xb', buffering=0) as stream:
-                created.append(partial)
-                write_complete(stream, artifacts[artifact])
-                os.fsync(stream.fileno())
-            final = output / artifact
-            # O diretório é desta execução e o nome final ainda não existe.
-            partial.rename(final)
-            created[-1] = final
-    except BaseException:
-        for path in reversed(created):
-            try:
-                path.unlink()
-            except OSError:
-                pass
-        try:
-            output.rmdir()
-        except OSError:
-            # Restos alheios ou falha de remoção: não se apaga mais nada.
-            pass
-        raise
+    """Publicar o conjunto exclusivo com SHA256SUMS por último."""
+    if type(artifacts) is not dict or len(artifacts) != 3 or "SHA256SUMS" not in artifacts:
+        raise ValueError("Conjunto de fonte inválido.")
+    archive, = [name for name in artifacts if type(name) is str and name.endswith("-fonte.zip")]
+    sbom = archive.removesuffix("-fonte.zip") + ".cdx.json"
+    maxima = {archive: MAX_ARCHIVE, sbom: MAX_SBOM, "SHA256SUMS": MAX_SUMS}
+    if artifacts.keys() != maxima.keys() or any(
+            type(data) is not bytes or len(data) > maxima[name] for name, data in artifacts.items()):
+        raise ValueError("Membros de fonte inválidos.")
+    limits = {name: len(data) for name, data in artifacts.items()}
+    with output_batch(output, limits, rollback=True, writer=write_complete) as publish:
+        for name in sorted(artifacts, key=PUBLISH_ORDER):
+            publish(name, artifacts[name])
 
 
 def main():

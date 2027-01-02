@@ -6,8 +6,13 @@ version = 4
 name = "biolab-core"
 version = "0.1.0"
 dependencies = [
+ "biolab-native-quota",
  "winapi-util",
 ]
+
+[[package]]
+name = "biolab-native-quota"
+version = "0.1.0"
 
 [[package]]
 name = "winapi-util"

@@ -337,6 +337,7 @@ fn invalid_cancel_batch_preserves_every_job() {
 
 #[test]
 fn abrupt_owner_exit_recovers_without_removing_sidecar() {
+    check_quota_after_exit();
     let dir = Dir::new();
     // O filho termina sem Drop; a sua saída não pertence ao relatório exterior.
     let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -371,11 +372,225 @@ fn abrupt_owner_exit_recovers_without_removing_sidecar() {
     assert_eq!(reopened.get(2).unwrap().state, State::Interrupted);
 }
 
+fn check_quota_after_exit() {
+    let dir = Dir::new();
+    let ledger = dir.0.join("biolab-quota-v1.blq");
+    let cli = env!("CARGO_BIN_EXE_biolab-core");
+    let init = || {
+        std::process::Command::new(cli)
+            .arg("init-quota-ledger")
+            .arg(&ledger)
+            .output()
+            .unwrap()
+    };
+    assert!(init().status.success());
+    assert!(!init().status.success());
+    let original = fs::read(&ledger).unwrap();
+    let mut expected = original.clone();
+    let offset = expected.len() - 640;
+    for (mode, count) in [
+        ("partial", 5),
+        ("restart", 7),
+        ("growth", 10),
+        ("scratch-debit", 13),
+    ] {
+        expected[offset..offset + count].fill(0xa5);
+        let folder = dir.0.join(mode);
+        fs::create_dir(&folder).unwrap();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .current_dir(folder)
+            .env("BIOLAB_QUEUE_ABRUPT_TEST_CHILD", mode)
+            .args(["--ignored", "--exact", "abrupt_queue_child"])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(37), "{result:?}");
+        assert_eq!(fs::read(&ledger).unwrap(), expected);
+    }
+}
+
+fn quota_child(partial: bool) -> ! {
+    let folder = std::env::current_dir().unwrap();
+    let ledger = folder.parent().unwrap().join("biolab-quota-v1.blq");
+    biolab_core::queue::use_quota_ledger(&ledger).unwrap();
+    let mut queue = Queue::open(&folder.join("queue.tsv")).unwrap();
+    queue.submit("probe", "worker").unwrap();
+    if partial {
+        let root = folder.join("areas");
+        fs::create_dir(&root).unwrap();
+        let plan = OutputPlan::new(
+            &["data"],
+            Quota {
+                max_files: 1,
+                max_total_bytes: 65537,
+                max_entries: 4,
+            },
+        )
+        .unwrap();
+        let job = queue.get(1).unwrap().clone();
+        let mut owner = queue.start_custodied(&job, &root, plan).unwrap();
+        let mut write = owner.begin_output(&queue, "data", 65537).unwrap();
+        write.append(&queue, b"x").unwrap();
+        std::process::exit(37);
+    }
+    std::process::exit(37);
+}
+
 #[test]
 #[ignore = "executado em subprocesso pelo teste de saída abrupta"]
 fn abrupt_queue_child() {
-    if std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() != Ok("1") {
-        return;
+    match std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() {
+        Ok("archive" | "archive-full") if !cfg!(debug_assertions) => {
+            use biolab_core::queue::history::{
+                save_capture, save_report, HistoryError, RecoveryHistory,
+            };
+            let root = std::env::current_dir().unwrap();
+            let platform = if cfg!(windows) { "windows" } else { "unix" };
+            let text = format!("biolab-recovery-history\t1\t0\nstorage\t8\t1\t8\t2\t8\t10\nbiolab-tracked-queue\t1\t{platform}\t7\t8\t0\nbiolab-queue\t1\n---\n");
+            let history = RecoveryHistory::parse(text.as_bytes()).unwrap();
+            let archive = root.join("capture.tsv");
+            let report = root.join("report.json");
+            if std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").unwrap() == "archive-full" {
+                assert!(matches!(
+                    save_capture(&archive, text.as_bytes()),
+                    Err(HistoryError::PublicationCapacity)
+                ));
+                assert!(matches!(
+                    save_report(&history, &report, "{}"),
+                    Err(HistoryError::PublicationCapacity)
+                ));
+                assert!(fs::read_dir(root).unwrap().next().is_none());
+            } else {
+                save_capture(&archive, text.as_bytes()).unwrap();
+                let body = format!("{{\"value\":\"{}\"}}", "x".repeat(65536));
+                save_report(&history, &report, &body).unwrap();
+                assert_eq!(fs::read_to_string(archive).unwrap(), text);
+                assert_eq!(fs::read_to_string(report).unwrap(), body);
+                assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+            }
+            std::process::exit(37);
+        }
+        Ok("outside-work") if !cfg!(debug_assertions) => {
+            use biolab_core::queue::scratch::{ScratchError, ScratchQueue};
+            use biolab_core::workspace::{TaskWorkspace, WorkspaceError};
+            let root = std::env::current_dir().unwrap();
+            assert!(matches!(
+                TaskWorkspace::create(&root, "outside"),
+                Err(WorkspaceError::InvalidRoot)
+            ));
+            assert!(matches!(
+                ScratchQueue::create(&root.join("queue.tsv"), &root),
+                Err(ScratchError::Storage(WorkspaceError::InvalidRoot))
+            ));
+            assert!(fs::read_dir(root).unwrap().next().is_none());
+            std::process::exit(37);
+        }
+        Ok("strict-last") if !cfg!(debug_assertions) => {
+            assert!(matches!(
+                Queue::create_simple(std::path::Path::new("queue.tsv")),
+                Err(QueueError::PublicationCapacity)
+            ));
+            assert!(!std::path::Path::new("queue.tsv").try_exists().unwrap());
+            assert_eq!(
+                fs::read("queue.tsv.lock").unwrap(),
+                b"biolab-queue-lock\t?\n"
+            );
+            std::process::exit(37);
+        }
+        Ok("strict-denied") if !cfg!(debug_assertions) => {
+            assert!(matches!(
+                Queue::create_simple(std::path::Path::new("queue.tsv")),
+                Err(QueueError::PublicationCapacity)
+            ));
+            assert!(fs::read_dir(".").unwrap().next().is_none());
+            std::process::exit(37);
+        }
+        Ok("protected") if !cfg!(debug_assertions) => {
+            use biolab_core::workspace::{TaskWorkspace, WorkspaceError};
+            let root = std::env::current_dir().unwrap();
+            let area = TaskWorkspace::create(&root, "protected").unwrap();
+            assert!(matches!(
+                area.output_path("d/out"),
+                Err(WorkspaceError::ForbiddenEntry)
+            ));
+            assert!(!area.path().join("d").exists());
+            area.finish().unwrap();
+            let mut queue = Queue::open(&root.join("queue.tsv")).unwrap();
+            queue.submit("probe", "worker").unwrap();
+            let job = queue.get(1).unwrap().clone();
+            let plan = OutputPlan::new(
+                &["data"],
+                Quota {
+                    max_files: 1,
+                    max_total_bytes: 64,
+                    max_entries: 4,
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                queue.start_guarded(&job, &root, plan),
+                Err(biolab_core::recovery::ReleaseError::Queue(
+                    QueueError::CustodyRequired
+                ))
+            ));
+            assert_eq!(queue.get(1).unwrap(), &job);
+            drop(queue);
+            let reopened = Queue::open(&root.join("queue.tsv")).unwrap();
+            assert_eq!(reopened.get(1).unwrap(), &job);
+            std::process::exit(37);
+        }
+        Ok("moved") => {
+            let root = std::env::current_dir().unwrap();
+            let area = biolab_core::workspace::TaskWorkspace::create(&root, "original").unwrap();
+            std::fs::rename(area.path(), root.join("moved")).unwrap();
+            area.finish().unwrap();
+            std::process::exit(37);
+        }
+        Ok("scratch-debit") => {
+            use biolab_core::queue::scratch::ScratchQueue;
+            let folder = std::env::current_dir().unwrap();
+            let ledger = folder.parent().unwrap().join("biolab-quota-v1.blq");
+            biolab_core::queue::use_quota_ledger(&ledger).unwrap();
+            let path = folder.join("queue.tsv");
+            let root = folder.join("slots");
+            fs::create_dir(&root).unwrap();
+            drop(ScratchQueue::create(&path, &root).unwrap());
+            drop(ScratchQueue::open(&path, &root).unwrap());
+            std::process::exit(37);
+        }
+        Ok("growth" | "growth-denied") => {
+            let folder = std::env::current_dir().unwrap();
+            let ledger = folder.parent().unwrap().join("biolab-quota-v1.blq");
+            let denied =
+                std::env::var("BIOLAB_QUEUE_ABRUPT_TEST_CHILD").as_deref() == Ok("growth-denied");
+            if !denied {
+                biolab_core::queue::use_quota_ledger(&ledger).unwrap();
+            }
+            let path = folder.join("queue.tsv");
+            let mut queue = Queue::create_simple(&path).unwrap();
+            let keys: Vec<_> = (0..3000).map(|i| format!("request-{i}")).collect();
+            let batch: Vec<_> = keys.iter().map(|k| (k.as_str(), "worker")).collect();
+            if denied {
+                let before = fs::read(&path).unwrap();
+                assert!(matches!(
+                    queue.submit_batch(&batch),
+                    Err(QueueError::PublicationCapacity)
+                ));
+                assert_eq!(fs::read(&path).unwrap(), before);
+                assert!(queue.jobs().is_empty());
+                assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+                std::process::exit(37);
+            }
+            queue.submit_batch(&batch).unwrap();
+            drop(queue);
+            let mut reopened = Queue::open(&path).unwrap();
+            reopened.cancel(1).unwrap();
+            assert!((65537..=131072).contains(&fs::metadata(path).unwrap().len()));
+            std::process::exit(37);
+        }
+        Ok("partial") => quota_child(true),
+        Ok("restart") => quota_child(false),
+        Ok("1") => (),
+        _ => return,
     }
     let mut queue = Queue::open(std::path::Path::new("queue.tsv")).unwrap();
     queue
@@ -714,6 +929,10 @@ fn state_survives_reopen_and_running_becomes_interrupted() {
     assert_eq!(queue.submit("done", "x").unwrap(), 1);
 }
 
+// Estes quatro cenários exigem 128 nomes ocupados na mesma instalação.
+// Manter os ficheiros reais sem somar quatro reservas de colisão independentes.
+static COLLISION_BATCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn save_candidate(dir: &Dir, attempt: u32) -> PathBuf {
     let mut path = dir.file().into_os_string();
     path.push(format!(".tmp-{}-{attempt}", std::process::id()));
@@ -787,6 +1006,7 @@ fn unconfirmed_or_stale_cleanup_never_requeues_a_prefix_or_a_new_attempt() {
         queue.requeue_observed(&vec![first; biolab_core::queue::MAX_JOBS + 1]),
         Err(RecoveryError::Queue(QueueError::Full))
     ));
+    let _batch = COLLISION_BATCH.lock().unwrap();
     for candidate in 0..128 {
         fs::write(save_candidate(&dir, candidate), b"occupied").unwrap();
     }
@@ -909,6 +1129,7 @@ fn requeue_batch_never_commits_a_prefix_on_error() {
         queue.requeue_batch(&vec![1; biolab_core::queue::MAX_JOBS + 1]),
         Err(QueueError::Full)
     ));
+    let _batch = COLLISION_BATCH.lock().unwrap();
     for attempt in 0..128 {
         fs::write(save_candidate(&dir, attempt), b"occupied").unwrap();
     }
@@ -932,6 +1153,7 @@ fn failed_save_leaves_memory_and_disk_unchanged() {
     queue.submit("a", "x").unwrap();
     let before = fs::read(dir.file()).unwrap();
     // Ocupar todos os candidatos do lote, incluindo um diretório com sentinela.
+    let _batch = COLLISION_BATCH.lock().unwrap();
     for attempt in 0..128 {
         let candidate = save_candidate(&dir, attempt);
         if attempt == 0 {
@@ -1408,7 +1630,8 @@ fn force_owner_loss(guarded: bool, hold_worker: bool) -> Dir {
         .args(["--ignored", "--exact", "queue_kill_child"])
         // Só o dono mantém o extremo de escrita do canal de vida.
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
+        .env("RUST_TEST_NOCAPTURE", "1")
+        .stderr(std::process::Stdio::inherit())
         .spawn()
         .unwrap();
     // O teste conserva os dois handles para poder recolher ambos mesmo em falha.
@@ -1421,7 +1644,8 @@ fn force_owner_loss(guarded: bool, hold_worker: bool) -> Dir {
         .args(["--ignored", "--exact", "queue_kill_child"])
         .stdin(child.stdout.take().unwrap())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .env("RUST_TEST_NOCAPTURE", "1")
+        .stderr(std::process::Stdio::inherit())
         .spawn()
         .unwrap_or_else(|error| {
             let _ = child.kill();
@@ -2073,6 +2297,7 @@ fn process_reports_are_bound_to_running_attempts_and_atomic_on_write_failure() {
         queue.record_process_reports(&vec![a; MAX_JOBS + 1]),
         Err(QueueError::Full)
     ));
+    let _batch = COLLISION_BATCH.lock().unwrap();
     for attempt in 0..128 {
         fs::write(save_candidate(&dir, attempt), b"occupied").unwrap();
     }

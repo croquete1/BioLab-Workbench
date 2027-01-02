@@ -245,25 +245,11 @@ fn publication_failure(replacement: Option<usize>) {
     let (f, mut queue, mut pair) = mixed();
     let before = f.bytes();
     let paths = f.folders();
-    let occupied = (0..128)
-        .map(|index| {
-            f.path
-                .with_file_name(format!("queue.tmp-{}-{index}", std::process::id()))
-        })
-        .collect::<Vec<_>>();
-    for file in &occupied {
-        fs::write(file, b"keep").unwrap();
-    }
-    assert!(matches!(
-        reconcile(&mut queue, &mut pair, [EMPTY; 2]),
-        Err(ReleaseError::Queue(QueueError::Io(_)))
-    ));
+    f.block_publication(b"keep");
+    super::assert_name_collision(reconcile(&mut queue, &mut pair, [EMPTY; 2]));
     assert_eq!(f.bytes(), before);
     assert!(paths.iter().all(|path| !path.try_exists().unwrap()));
-    for file in occupied {
-        assert_eq!(fs::read(&file).unwrap(), b"keep");
-        fs::remove_file(file).unwrap();
-    }
+    f.unblock_publication(b"keep");
     drop(queue);
     let mut queue = Queue::open_tracked(&f.path).unwrap();
     if let Some(index) = replacement {

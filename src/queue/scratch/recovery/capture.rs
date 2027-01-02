@@ -82,9 +82,11 @@ impl RecoveryCapture {
             .review
             .reviewed_pair()
             .map_err(|_| HistoryError::CurrentChanged)?;
-        let saved = self
-            .destination
-            .publish_retained(&pair, MAX_PUBLICATION_BYTES)?;
+        let saved = self.destination.publish_retained(
+            &pair,
+            MAX_PUBLICATION_BYTES,
+            self.plan.review.paths().0,
+        )?;
         self.plan
             .review
             .recheck()

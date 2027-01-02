@@ -11,6 +11,7 @@ fn id(job_id: u64, attempt: u32) -> AttemptId {
 
 #[test]
 fn losing_the_owner_then_abandoning_a_batch_preserves_other_work_and_counters() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     store
@@ -49,6 +50,7 @@ fn losing_the_owner_then_abandoning_a_batch_preserves_other_work_and_counters() 
 
 #[test]
 fn refused_or_obsolete_selections_never_interrupt_an_unselected_task() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::running();
     let pair = site.pair();
     for selection in [
@@ -85,6 +87,7 @@ fn refused_or_obsolete_selections_never_interrupt_an_unselected_task() {
 
 #[test]
 fn a_shared_queue_can_be_cancelled_but_a_record_never_supplies_a_witness() {
+    let _capacity = crate::scratch::capacity();
     let (site, contract, store) = shared_site();
     drop(store);
     let plan = RecoveryPlan::prepare(

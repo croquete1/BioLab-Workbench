@@ -40,21 +40,31 @@ impl<'a> InitialDocument<'a> {
     pub(in crate::queue::storage) fn check(&self) -> Result<File, QueueError> {
         self.candidate.check_parent()?;
         require_new_document(self.path)?;
-        verified_file(
+        let file = verified_file(
             &self.candidate.path,
             self.id(),
             self.bytes,
             self.bytes.len(),
-        )
+        )?;
+        if !self
+            .candidate
+            .reservation
+            .permits(&file, self.bytes.len())?
+        {
+            return Err(QueueError::PublicationCapacity);
+        }
+        Ok(file)
     }
 
     pub(in crate::queue::storage) fn publish(mut self) -> Result<(FileId, File), QueueError> {
         let mut original = self.check()?;
         // rename pode substituir um destino criado após a última verificação.
         // A ligação exclusiva só torna visíveis os bytes já sincronizados.
+        self.candidate.check_capacity()?;
         fs::hard_link(&self.candidate.path, self.path)?;
         self.candidate.expected = None;
         self.unlink_private_name(&mut original).map_err(uncertain)?;
+        // O documento continua no disco após retirar o nome privado.
         let published =
             verified_file(self.path, self.id(), self.bytes, self.bytes.len()).map_err(uncertain)?;
         Ok((self.id(), published))

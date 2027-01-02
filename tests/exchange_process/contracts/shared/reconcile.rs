@@ -36,6 +36,7 @@ fn uncertain(
 
 #[test]
 fn the_terminated_supervisor_never_accepts_a_second_decision_even_during_cleanup() {
+    let _capacity = crate::contracts::disposable::schedule::full();
     let store = prepare(true);
     let mut queue = create(&store);
     let ids = (1..=SHARED_QUEUE_SLOTS as u64).collect::<Vec<_>>();
@@ -115,6 +116,7 @@ fn the_terminated_supervisor_never_accepts_a_second_decision_even_during_cleanup
 
 #[test]
 fn the_same_exit_number_does_not_transfer_cancellation_to_another_owner_or_attempt() {
+    let _capacity = crate::contracts::disposable::capacity();
     let a = prepare(false);
     let b = prepare(false);
     let mut first = create(&a);
@@ -164,6 +166,7 @@ fn the_same_exit_number_does_not_transfer_cancellation_to_another_owner_or_attem
 
 #[test]
 fn losing_exclusion_after_exit_does_not_reopen_the_publication_or_spend_the_other_slot() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let mut attempts = queue.start(&[1, 2]).unwrap();
@@ -195,6 +198,7 @@ fn losing_exclusion_after_exit_does_not_reopen_the_publication_or_spend_the_othe
 
 #[test]
 fn an_exit_witness_without_a_reply_may_end_the_interruption_but_cannot_supply_a_retry() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let mut witness = shared_witness(&data(&store).join("delivery"));
@@ -236,6 +240,7 @@ fn an_exit_witness_without_a_reply_may_end_the_interruption_but_cannot_supply_a_
 
 #[test]
 fn a_new_tree_reading_cannot_extend_the_original_delivery_deadline() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let mut first = queue.start(&[1]).unwrap().pop().unwrap();

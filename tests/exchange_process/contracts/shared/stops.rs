@@ -3,7 +3,7 @@
 #[path = "input.rs"]
 mod input;
 
-use super::super::{kill_storage, start_owner, AttemptId, CASE, SHARED_QUEUE_SLOTS};
+use super::super::{kill_storage, start_owner, AttemptId, FullCapacity, SHARED_QUEUE_SLOTS};
 use super::{
     arm_both, begin, create, data, launch, measure, open, prepare, receive, require_wrong_channel,
     succeed, Active, ChildGuard, DeliveryChoice, DeliveryResult, EchoQueue, ProcessCleanup, State,
@@ -70,9 +70,15 @@ impl<'a> Partial<'a> {
         }
     }
 
+    #[track_caller]
     fn send(self, decision: RecoveryPlan, reverse: bool) -> (StoppingDelivery<'a>, DeliveryResult) {
         let (stopping, exit, result) = self.stop(decision, reverse);
-        assert_eq!(exit.code(), Some(if reverse { 0 } else { 25 }));
+        let expected = if reverse { 0 } else { 25 };
+        let observed = exit.code();
+        assert!(
+            observed == Some(expected),
+            "saída do supervisor: esperada={expected} observada={observed:?}"
+        );
         (stopping, result.unwrap())
     }
 
@@ -115,6 +121,7 @@ impl<'a> Partial<'a> {
 }
 
 fn lose_storage<'a>(
+    capacity: &FullCapacity,
     store: &Store,
     mut initial: EchoQueue,
     supervisor: &'a mut ChildGuard,
@@ -123,7 +130,7 @@ fn lose_storage<'a>(
     let child = supervisor.0.as_mut().unwrap();
     let (mut guard, signal) = initial.guard_next_delivery(1, child).unwrap();
     drop(initial);
-    let (mut owner, message) = start_owner(CASE, store.queue.parent().unwrap());
+    let (mut owner, message) = start_owner(capacity, store.queue.parent().unwrap());
     assert!(owner.0.as_mut().unwrap().try_wait().unwrap().is_none());
     let mut input = guard.take_input(&signal, &message).unwrap_or_else(|cause| {
         panic!(
@@ -160,10 +167,11 @@ fn lose_storage<'a>(
 
 #[test]
 fn losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_attempt() {
+    let capacity = crate::contracts::disposable::schedule::full();
     let store = prepare(true);
     let initial = create(&store);
     let mut observer = super::outside(&store, "lose-stop");
-    let (pending, review) = lose_storage(&store, initial, &mut observer);
+    let (pending, review) = lose_storage(&capacity, &store, initial, &mut observer);
     let before = store.pair();
     let (_stop, exit, result) = pending.stop(review, false);
     assert!(exit.success());
@@ -192,10 +200,11 @@ fn losing_both_the_storage_owner_and_the_last_witness_during_a_stop_confirms_no_
 
 #[test]
 fn the_original_supervisor_stops_after_abrupt_storage_loss_and_preserves_every_sibling() {
+    let capacity = crate::contracts::disposable::schedule::full();
     let store = prepare(true);
     let initial = create(&store);
     let mut supervisor = launch(&store);
-    let (pending, review) = lose_storage(&store, initial, &mut supervisor);
+    let (pending, review) = lose_storage(&capacity, &store, initial, &mut supervisor);
     let items = selection(SHARED_QUEUE_SLOTS as u64, 1);
     let before = store.pair();
     let (stop, result) = pending.send(review, false);
@@ -249,6 +258,7 @@ fn the_original_supervisor_stops_after_abrupt_storage_loss_and_preserves_every_s
 
 #[test]
 fn loss_before_deciding_uses_the_same_channels_and_cannot_extend_the_cancellation() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut supervisor = launch(&store);
     let pending = Partial::local(&store, &mut supervisor);
@@ -269,6 +279,7 @@ fn loss_before_deciding_uses_the_same_channels_and_cannot_extend_the_cancellatio
 
 #[test]
 fn exit_without_the_expected_decision_or_tree_confirmation_never_publishes_any_phase() {
+    let _capacity = crate::contracts::disposable::capacity();
     for (reverse, tree) in [
         (true, EMPTY),
         (false, ProcessCleanup::ProcessesRemaining),
@@ -293,12 +304,19 @@ fn exit_without_the_expected_decision_or_tree_confirmation_never_publishes_any_p
 
 #[test]
 fn identical_exit_codes_from_two_live_supervisors_are_not_exchangeable() {
+    let _capacity = crate::contracts::disposable::capacity();
     let (a, b) = (prepare(false), prepare(false));
     let (mut first, mut second) = (launch(&a), launch(&b));
     let ([x, y], deadline) = Partial::pair((&a, &mut first), (&b, &mut second));
     let before = (a.pair(), b.pair());
-    let (left, p) = x.send(plan(&a, &selection(2, 1)), false);
-    let (right, q) = y.send(plan(&b, &selection(2, 1)), false);
+    // Ambos já estão armados. Não condicionar o segundo sinal à saída do primeiro.
+    let one = plan(&a, &selection(2, 1));
+    let two = plan(&b, &selection(2, 1));
+    let ((left, p), (right, q)) = std::thread::scope(|scope| {
+        let pending = scope.spawn(|| x.send(one, false));
+        let other = y.send(two, false);
+        (pending.join().unwrap(), other)
+    });
     for failure in [left.record(q, EMPTY), right.record(p, EMPTY)] {
         let observed = failure.map_err(|rejected| {
             assert_eq!(rejected.stage, RecoveryStage::Preparation);
@@ -313,6 +331,7 @@ fn identical_exit_codes_from_two_live_supervisors_are_not_exchangeable() {
 
 #[test]
 fn a_live_decision_cannot_be_resent_after_the_owner_disappears() {
+    let _capacity = crate::contracts::disposable::capacity();
     for choice in [DeliveryChoice::Continue, DeliveryChoice::Cancel] {
         let store = prepare(false);
         let mut queue = create(&store);
@@ -331,6 +350,7 @@ fn a_live_decision_cannot_be_resent_after_the_owner_disappears() {
 
 #[test]
 fn the_tree_can_be_observed_again_without_resending_or_republishing_the_stop() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut child = launch(&store);
     let pending = Partial::local(&store, &mut child);
@@ -363,6 +383,7 @@ fn the_tree_can_be_observed_again_without_resending_or_republishing_the_stop() {
 
 #[test]
 fn publication_by_a_different_owner_during_exit_never_supplies_a_stop_receipt() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut child = launch(&store);
     let pending = Partial::local(&store, &mut child);
@@ -382,6 +403,7 @@ fn publication_by_a_different_owner_during_exit_never_supplies_a_stop_receipt() 
 
 #[test]
 fn unrelated_content_in_the_released_delivery_blocks_the_first_write_and_survives() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut child = launch(&store);
     let pending = Partial::local(&store, &mut child);
@@ -427,6 +449,7 @@ fn refused(child: &mut ChildGuard) {
 
 #[test]
 fn a_proposal_for_another_attempt_or_an_extra_action_never_yields_a_command() {
+    let _capacity = crate::contracts::disposable::capacity();
     for items in [
         selection(2, 2),
         vec![RecoveryItem::Abandon(id(1)), RecoveryItem::Abandon(id(2))],
@@ -456,6 +479,7 @@ fn a_proposal_for_another_attempt_or_an_extra_action_never_yields_a_command() {
 
 #[test]
 fn a_foreign_review_with_the_same_versions_cannot_control_either_child() {
+    let _capacity = crate::contracts::disposable::capacity();
     let (a, b) = (prepare(false), prepare(false));
     let (mut first, mut second) = (launch(&a), launch(&b));
     let ([x, y], deadline) = Partial::pair((&a, &mut first), (&b, &mut second));
@@ -475,6 +499,7 @@ fn a_foreign_review_with_the_same_versions_cannot_control_either_child() {
 #[test]
 fn losing_the_queue_after_the_cancel_signal_can_settle_the_original_exit_without_a_second_command()
 {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut queue = create(&store);
     let mut jobs = queue.start(&[1, 2]).unwrap();
@@ -499,6 +524,7 @@ fn losing_the_queue_after_the_cancel_signal_can_settle_the_original_exit_without
 
 #[test]
 fn confirmation_after_owner_loss_requires_cancel_and_the_exact_publication_at_readiness() {
+    let _capacity = crate::contracts::disposable::capacity();
     for choice in [DeliveryChoice::Cancel, DeliveryChoice::Continue] {
         let store = prepare(false);
         let mut queue = create(&store);
@@ -523,6 +549,7 @@ fn confirmation_after_owner_loss_requires_cancel_and_the_exact_publication_at_re
 
 #[test]
 fn a_new_tree_observation_does_not_extend_the_deadline_of_the_first_decision() {
+    let _capacity = crate::contracts::disposable::capacity();
     let store = prepare(false);
     let mut child = launch(&store);
     let pending = Partial::local(&store, &mut child);
@@ -542,6 +569,7 @@ fn a_new_tree_observation_does_not_extend_the_deadline_of_the_first_decision() {
 
 #[test]
 fn the_guard_reviews_a_full_queue_without_recreating_ten_thousand_attempts() {
+    let _capacity = crate::contracts::disposable::capacity();
     use biolab_core::queue::MAX_JOBS;
     let store = prepare(false);
     let mut queue = create(&store);

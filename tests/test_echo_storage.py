@@ -32,17 +32,69 @@ def _free_in_test_volume(root: Path) -> int | None:
 
 
 class EchoStorageTests(unittest.TestCase):
+    def _verify_windows_reservation(self):
+        from unittest.mock import Mock
+        from tests.fixtures import echo_loss, extent_windows as files
+
+        # No mesmo objeto, a reserva não pode aumentar o comprimento lógico.
+        for allocated, length, accepted in ((65536, 0, True), (61440, 0, False),
+                                            (69632, 0, False), (65536, 65536, False)):
+            kernel = Mock()
+
+            def reserve(handle, kind, size, count):
+                self.assertEqual((handle, kind, size._obj.value, count), (42, 5, 65536, 8))
+                return True
+
+            def inspect(handle, kind, data, count):
+                if kind == files.FILE_STANDARD_INFO:
+                    data._obj.allocation = allocated
+                    data._obj.length = length
+                    data._obj.links = 1
+                return True
+
+            kernel.SetFileInformationByHandle.side_effect = reserve
+            kernel.GetFileInformationByHandleEx.side_effect = inspect
+            if accepted:
+                files._preallocate(kernel, 42, storage.SIZE)
+            else:
+                try:
+                    files._preallocate(kernel, 42, storage.SIZE)
+                except ObservationError as error:
+                    self.assertEqual(echo_loss._failure_code(error), 60)
+                else:
+                    self.fail("unexpected allocation")
+            kernel.SetFileInformationByHandle.assert_called_once()
+            kernel.WriteFile.assert_not_called()
+
+        kernel = Mock()
+        kernel.WriteFile.return_value = True
+        try:
+            files._initialize(kernel, 42, 1)
+        except ObservationError as error:
+            self.assertEqual(echo_loss._failure_code(error), 61)
+        else:
+            self.fail("short write accepted")
+        kernel.WriteFile.assert_called_once()
+        kernel.FlushFileBuffers.assert_not_called()
+
     def test_ntfs_counter_loss_after_start_is_a_failed_proof(self):
         from contextlib import nullcontext
         from unittest.mock import Mock, patch
         from tests.fixtures import extent_windows as files, ntfs_probe as probe
 
+        self._verify_windows_reservation()
         candidate = probe._Candidate(Path("fixture"), "native", 32 * 1024 * 1024, 4096, (42, 71))
-        for stage in ("initial", "running", "final", "success"):
+        for stage in ("initial", "running", "final", "closed", "success"):
             kernel = Mock()
             kernel.CreateFileW.return_value = 123
             error = probe.Unavailable("counters unavailable")
-            checks = [error if stage == "initial" else None, error if stage == "final" else None]
+
+            def check(*, expected_free):
+                self.assertEqual(expected_free, CAPACITY)
+                phase = "closed" if closed.called else ("final" if started else "initial")
+                if phase == stage:
+                    raise error
+
             started = False
             with (self.subTest(stage=stage),
                   patch.object(probe, "_candidate", return_value=nullcontext(candidate)),
@@ -50,7 +102,7 @@ class EchoStorageTests(unittest.TestCase):
                   patch.object(files, "_api", return_value=kernel),
                   patch.object(probe.os, "get_handle_inheritable", create=True, return_value=False),
                   patch.object(files, "_verify"), patch.object(files, "_closed") as closed,
-                  patch.object(probe.Volume, "check", side_effect=checks)):
+                  patch.object(probe.Volume, "check", side_effect=check) as observe):
                 try:
                     with probe.prepared("X"):
                         started = True
@@ -64,6 +116,9 @@ class EchoStorageTests(unittest.TestCase):
                 self.assertEqual(started, stage != "initial")
                 kernel.CloseHandle.assert_called_once_with(123)
                 closed.assert_called_once()
+                self.assertEqual(observe.call_count, {
+                    "initial": 1, "running": 1, "final": 2, "closed": 3, "success": 3,
+                }[stage])
 
     def test_ntfs_held_requires_one_released_extent_on_the_original_volume(self):
         from contextlib import nullcontext
@@ -82,7 +137,7 @@ class EchoStorageTests(unittest.TestCase):
                 (storage.SIZE, layout._replace(serial=43), 42, False),
                 (storage.SIZE, layout, 43, False)):
             slots = frozenset((serial, i) for i in range(1, storage.MAX_SLOTS))
-            site = space.Site(root, root / "shared", root / "other", volume, (1, 1))
+            site = space.Site(root, root / "shared", root / "other", volume, (1, 1), lambda: None)
             site.occupied = space.Occupancy(slots, (serial, storage.MAX_SLOTS))
             with (self.subTest(free=free, current=current, serial=serial),
                   patch.object(volume_windows, "directory", return_value=nullcontext(directory)),
@@ -122,6 +177,8 @@ class EchoStorageTests(unittest.TestCase):
         paths = (Path.cwd(),) * 5
         for alias in (None, *range(len(paths))):
             dirs = [root, site, *(site if i == alias else other for i in range(len(paths)))]
+            if alias is None:
+                dirs.append(site)
             with (self.subTest(alias=alias), patch.object(probe, "_drive", return_value=Path.cwd()),
                   patch.object(probe, "_ordinary", return_value=paths),
                   patch.object(extent_windows, "_api", return_value=kernel),
@@ -137,6 +194,20 @@ class EchoStorageTests(unittest.TestCase):
                     self.assertEqual(blocked.exception.stage, "separação das unidades de uso corrente")
                     query.assert_not_called()
                 kernel.CreateFileW.assert_not_called()
+
+        for failure in (PermissionError("private"), nullcontext(site._replace(index=99))):
+            opened = [nullcontext(item) for item in (root, site, *([other] * len(paths)))]
+            with (patch.object(probe, "_drive", return_value=Path.cwd()),
+                  patch.object(probe, "_ordinary", return_value=paths),
+                  patch.object(extent_windows, "_api", return_value=kernel),
+                  patch.object(volume_windows, "directory", side_effect=[*opened, failure]) as directory,
+                  patch.object(probe.os, "listdir", return_value=[]),
+                  patch.object(probe, "_query", return_value=(32 * 1024 * 1024, CAPACITY, 4096)),
+                  self.assertRaises(probe.Unavailable) as blocked):
+                probe.check_preparation("X")
+            self.assertEqual(blocked.exception.stage, "permissões de criação na pasta de ensaio")
+            directory.assert_called_with(Path.cwd() / probe.ROOT, check_creation=True)
+            kernel.CreateFileW.assert_not_called()
 
     def test_ntfs_preflight_never_runs_the_proof(self):
         from io import StringIO
@@ -166,6 +237,108 @@ class EchoStorageTests(unittest.TestCase):
                     self.assertIn("ensaio físico não executado", runtime.stdout.getvalue())
                 else:
                     self.assertEqual(runtime.stdout.getvalue(), "")
+
+    def test_ntfs_area_checks_external_parent_before_creation_and_cleanup(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space, ntfs_probe as probe, volume_windows
+
+        original = volume_windows.Directory("fixture", 123, 1)
+        runtime = SimpleNamespace(platform="win32", exception=sys.exception)
+        for stage in ("before", "after", "stable"):
+            for changed in (original._replace(guid="other"), original._replace(serial=456),
+                            original._replace(index=2)):
+                with self.subTest(stage=stage, changed=changed), tempfile.TemporaryDirectory() as parent:
+                    folder = Path(parent).resolve()
+                    volume = probe.Volume(folder, "\\\\?\\Volume{fixture}\\", 32 * 1024 * 1024,
+                                          4096, 123, (123, 1))
+                    current = changed if stage == "before" else original
+
+                    def directory(path):
+                        self.assertEqual(path, folder)
+                        return nullcontext(current)
+
+                    with (patch.object(space, "sys", runtime), patch.object(space.Site, "empty"),
+                          patch.object(volume_windows, "directory", side_effect=directory),
+                          nullcontext() if stage == "stable" else self.assertRaises(ObservationError),
+                          space.area(tmpfs=False, volume=volume)):
+                        self.assertNotEqual(stage, "before")
+                        if stage == "after":
+                            current = changed
+                    if stage == "after":
+                        for root in (folder / "shared", folder / "contender" / "shared"):
+                            self.assertEqual(set(os.listdir(root)), {"slots", "delivery"})
+                    else:
+                        self.assertEqual(os.listdir(folder), [])
+
+    def test_storage_observations_require_original_trees(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space
+
+        runtime = SimpleNamespace(platform="win32", exception=sys.exception)
+        slots = frozenset((7, i) for i in range(1, storage.MAX_SLOTS))
+        full = space.Occupancy(slots, (7, storage.MAX_SLOTS))
+        with (patch.object(space, "sys", runtime), patch.object(space, "_compete") as compete,
+              patch.object(space, "_measure") as measure, space.area(tmpfs=False) as site):
+            for observe in (site.empty, site.full, site.held):
+                measure.return_value = space.Occupancy(slots, None) if observe == site.held else full
+                for tree in (site.storage, site.contender):
+                    for name in ("slots", "delivery"):
+                        path = tree / name
+                        saved = tree / "original"
+                        for during in (False, True):
+                            def replace(*args, **kwargs):
+                                path.rename(saved)
+                                path.mkdir()
+
+                            with self.subTest(method=observe.__name__, tree=tree, name=name, during=during):
+                                site.occupied = full if observe == site.held else None
+                                compete.reset_mock()
+                                compete.side_effect = replace if during else None
+                                if not during:
+                                    replace()
+                                try:
+                                    with self.assertRaises(ObservationError):
+                                        observe()
+                                    self.assertEqual(compete.call_count, int(during))
+                                    if observe == site.full:
+                                        self.assertIsNone(site.occupied)
+                                finally:
+                                    if saved.exists():
+                                        path.rmdir()
+                                        saved.rename(path)
+            compete.side_effect = None
+            site.empty()
+
+    def test_tmpfs_observations_preserve_external_tree(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tests.fixtures import delivery_space as space
+
+        runtime = SimpleNamespace(platform="linux", exception=sys.exception)
+        with tempfile.TemporaryDirectory() as parent:
+            root = Path(parent).resolve()
+            shared = root / "shared"
+            shared.mkdir()
+            for name in ("slots", "delivery"):
+                (shared / name).mkdir()
+            with (patch.object(space, "sys", runtime), patch.object(space, "TMPFS", root),
+                  patch.object(space, "_tmpfs") as read, space.area(tmpfs=True) as site):
+                for observe in (site.empty, site.full, site.held):
+                    observe()
+                    read.reset_mock()
+                    path = shared / "slots"
+                    saved = root / "original"
+                    path.rename(saved)
+                    path.mkdir()
+                    with self.assertRaises(ObservationError):
+                        observe()
+                    read.assert_not_called()
+                    path.rmdir()
+                    saved.rename(path)
+            self.assertEqual(set(os.listdir(shared)), {"slots", "delivery"})
 
     def test_queue_cleanup_preserves_children_under_replaced_storage(self):
         from unittest.mock import patch
@@ -233,14 +406,91 @@ class EchoStorageTests(unittest.TestCase):
                 self.assertTrue((folder / "shared" / "slots").is_dir())
                 self.assertTrue((folder / "shared" / "delivery").is_dir())
 
-    def test_queue_confirmation_revoked_on_ambiguous_pair(self):
+    def test_retained_publications_are_measured_after_replacement(self):
+        from contextlib import nullcontext
+        from tests.fixtures import delivery_space as space
+
+        for changed in (None, 0, 1):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as parent:
+                folder = Path(parent).resolve()
+                for name, data in zip(space.RECORDS, (b"a", b"b", b"biolab-queue-lock\t2\n"), strict=True):
+                    (folder / name).write_bytes(data)
+                original = space.snapshot(folder)
+                expected = nullcontext() if changed is None else self.assertRaises(ObservationError)
+                with expected, space.retain(folder, original):
+                    for index, name in enumerate(space.RECORDS[:2]):
+                        if index == changed:
+                            (folder / name).write_bytes(b"x" * (space.MAX_RECORD + 1))
+                        replacement = folder / "new"
+                        replacement.write_bytes(b"ok")
+                        if sys.platform == "win32":
+                            (folder / name).rename(folder / f"retained-{index}")
+                        replacement.replace(folder / name)
+                self.assertEqual(space.snapshot(folder).contents[:2], (b"ok", b"ok"))
+
+    def test_retained_allocation_changes_without_logical_growth(self):
         from tests.fixtures import delivery_space as space
 
         with tempfile.TemporaryDirectory() as parent:
+            folder = Path(parent).resolve()
+            for name, data in zip(space.RECORDS, (b"", b"b", b"biolab-queue-lock\t2\n"), strict=True):
+                (folder / name).write_bytes(data)
+            # Linux reserva os blocos de um ficheiro esparso sem deslocar o EOF.
+            if sys.platform == "linux":
+                with (folder / "state").open("r+b") as writer:
+                    writer.truncate(space.MAX_RECORD)
+            original = space.snapshot(folder)
+            self.assertLess(original.allocated[0], space.MAX_RECORD)
+            measured = None
+            with self.assertRaises(ObservationError), space.retain(folder, original):
+                for name in space.RECORDS[:2]:
+                    (folder / name).rename(folder / ("old-" + name))
+                    (folder / name).write_bytes(b"ok")
+                with (folder / "old-state").open("r+b") as writer:
+                    if sys.platform == "linux":
+                        os.posix_fallocate(writer.fileno(), 0, space.MAX_RECORD)
+                        info = os.fstat(writer.fileno())
+                        measured = info.st_size, info.st_blocks * 512
+                    else:
+                        import msvcrt
+                        from tests.fixtures import extent_windows as files
+
+                        kernel = files._api()
+                        handle = msvcrt.get_osfhandle(writer.fileno())
+                        files._preallocate(kernel, handle, space.MAX_RECORD)
+                        measured = files.publication_size(kernel, handle)
+            self.assertEqual(measured, (len(original.contents[0]), space.MAX_RECORD))
+            self.assertEqual((folder / "old-state").read_bytes(), original.contents[0])
+
+    def test_queue_confirmation_revoked_on_ambiguous_pair(self):
+        from tests.fixtures import delivery_space as space
+
+        data = (b"a", b"b", b"c")
+        limit = space.MAX_RECORD
+        self.assertEqual(space._check_records(((1, 0), (1, 4096), (1, limit)), data), (0, 4096, limit))
+        for bad in ((1, -1), (2, 0), (1, limit + 1), (1, True)):
+            with self.assertRaises(ObservationError):
+                space._check_records((bad, (1, 0), (1, 0)), data)
+
+        with tempfile.TemporaryDirectory() as parent:
             folder = Path(parent)
-            site = space.Site(folder, folder, None, None, space._identity(folder, directory=True))
+            site = space.Site(folder, folder, None, None, space._identity(folder, directory=True), lambda: None)
             state, record, marker = (folder / name for name in space.RECORDS)
             marker.write_bytes(b"biolab-queue-lock\t2\n")
+            if sys.platform == "win32":
+                import msvcrt
+                from tests.fixtures import extent_windows as files
+
+                record.write_bytes(b"proof\n")
+                with state.open("xb") as writer:
+                    kernel = files._api()
+                    handle = msvcrt.get_osfhandle(writer.fileno())
+                    files._preallocate(kernel, handle, 2 * limit)
+                    self.assertEqual(files.publication_size(kernel, handle), (0, 2 * limit))
+                    with self.assertRaises(ObservationError):
+                        space.snapshot(folder)
+                    self.assertEqual(files.publication_size(kernel, handle), (0, 2 * limit))
+                state.unlink()
             for changed in (state, record):
                 state.write_bytes(b"state\n")
                 record.write_bytes(b"proof\n")
@@ -361,6 +611,7 @@ class EchoStorageTests(unittest.TestCase):
             dict(total=65536, caller_total=65536), dict(free=529, caller_free=529),
             dict(pool=1), dict(pool_unavailable=1), dict(caller_pool_unavailable=1),
             dict(sectors=0), dict(sectors=7), dict(bytes_per_sector=0),
+            dict(sectors=16, bytes_per_sector=256), dict(sectors=4096, bytes_per_sector=1),
         ):
             with self.subTest(change=change), self.assertRaises(probe.Unavailable):
                 probe._space(probe._Information(**(fields | change)))

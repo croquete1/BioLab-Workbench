@@ -3,60 +3,22 @@
 mod review;
 
 use super::{ProcessCleanup, Queue, QueueError, State, TaskWorkspace, WorkspaceError, EMPTY};
-use biolab_core::queue::scratch::{
-    Finish, ScratchError, ScratchQueue, MAX_RESERVED_BYTES, MAX_SLOTS, SLOT_BYTES,
-};
+use biolab_core::queue::scratch::{Finish, ScratchError, ScratchQueue, MAX_SLOTS, SLOT_BYTES};
 use biolab_core::recovery::AttemptId;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
 use std::time::{Duration, Instant};
 
-struct Site {
-    _owner: TaskWorkspace,
-    path: PathBuf,
-    root: PathBuf,
-}
+#[path = "../fixtures/scratch_capacity.rs"]
+mod schedule;
+pub(super) use schedule::capacity;
 
-impl Site {
-    fn new() -> Self {
-        let owner = TaskWorkspace::create(&std::env::temp_dir(), "scratch-proof").unwrap();
-        let path = owner.path().join("queue");
-        let root = owner.path().join("private");
-        fs::create_dir(&root).unwrap();
-        Self {
-            _owner: owner,
-            path,
-            root,
-        }
-    }
-    fn create(&self) -> ScratchQueue {
-        ScratchQueue::create(&self.path, &self.root).unwrap()
-    }
-    fn open(&self) -> ScratchQueue {
-        ScratchQueue::open(&self.path, &self.root).unwrap()
-    }
-    fn bytes(&self) -> Vec<u8> {
-        fs::read(&self.path).unwrap()
-    }
-    fn idle(&self) {
-        let names = fs::read_dir(&self.root)
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect::<Vec<_>>();
-        if cfg!(windows) {
-            assert_eq!(names, ["scratch.active"]);
-        } else {
-            assert!(names.is_empty());
-        }
-    }
-    fn empty(&self) {
-        assert_eq!(fs::read_dir(&self.root).unwrap().count(), 0);
-    }
-}
+include!("../fixtures/scratch_site.rs");
 
 #[test]
 fn allocation_fifo_and_verified_release_are_bounded_by_the_current_opening() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     assert_eq!(
@@ -118,6 +80,7 @@ fn allocation_fifo_and_verified_release_are_bounded_by_the_current_opening() {
 
 #[test]
 fn excessive_or_divergent_chunk_permanently_invalidates_this_delivery_only() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     store
@@ -149,7 +112,8 @@ fn excessive_or_divergent_chunk_permanently_invalidates_this_delivery_only() {
 }
 
 #[test]
-fn the_aggregate_ceiling_precedes_start_and_capacity_returns_after_cancellation() {
+fn oversized_batch_is_refused_before_any_slot_or_state_is_published() {
+    let _capacity = crate::scratch::schedule::full();
     let site = Site::new();
     let mut store = site.create();
     let names = (0..=MAX_SLOTS)
@@ -163,31 +127,22 @@ fn the_aggregate_ceiling_precedes_start_and_capacity_returns_after_cancellation(
         .map(|&id| (id, b"fixture".as_slice()))
         .collect::<Vec<_>>();
     let before = site.bytes();
-    assert!(store.start(&requests).is_err());
+    assert!(matches!(
+        store.start(&requests),
+        Err(ScratchError::Storage(WorkspaceError::QuotaExceeded))
+    ));
     assert_eq!(site.bytes(), before);
-    let refs = store.start(&requests[..MAX_SLOTS]).unwrap();
-    assert_eq!(store.reserved_bytes(), MAX_RESERVED_BYTES);
-    let waiting = site.bytes();
-    assert!(store.start(&requests[MAX_SLOTS..]).is_err());
-    assert_eq!(site.bytes(), waiting);
-    store.finish(&refs[0], Finish::Cancelled, EMPTY).unwrap();
-    store.start(&requests[MAX_SLOTS..]).unwrap();
-    assert_eq!(store.reserved_bytes(), MAX_RESERVED_BYTES);
-    drop(store);
-    site.empty();
-    let reopened = site.open();
-    assert_eq!(
-        reopened
-            .jobs()
-            .iter()
-            .filter(|j| j.state == State::Interrupted)
-            .count(),
-        MAX_SLOTS
-    );
+    assert_eq!(store.reserved_bytes(), 0);
+    site.idle();
+    let first = store.start(&requests[..1]).unwrap();
+    assert_eq!(first.len(), 1);
+    store.finish(&first[0], Finish::Cancelled, EMPTY).unwrap();
+    site.idle();
 }
 
 #[test]
 fn ordinary_queues_never_adopt_the_transient_layout_or_the_reverse() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     store.submit(&["one"]).unwrap();
@@ -213,6 +168,7 @@ fn ordinary_queues_never_adopt_the_transient_layout_or_the_reverse() {
 
 #[test]
 fn stale_or_mixed_observations_cannot_recover_the_batch() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     store.submit(&["a", "b"]).unwrap();
@@ -373,6 +329,7 @@ fn forced_loss(point: &str) {
 
 #[test]
 fn forced_loss_releases_exactly_the_private_capacity_and_never_restarts() {
+    let _capacity = crate::scratch::capacity();
     if let Ok(point) = std::env::var(OWNER_MODE) {
         die_with_slots(&point)
     }
@@ -383,6 +340,7 @@ fn forced_loss_releases_exactly_the_private_capacity_and_never_restarts() {
 
 #[test]
 fn unknown_entry_or_replaced_root_never_becomes_a_cleanup_target() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let foreign = site.root.join("scratch-unknown");
     fs::write(&foreign, b"preserve").unwrap();
@@ -416,6 +374,7 @@ fn unknown_entry_or_replaced_root_never_becomes_a_cleanup_target() {
 
 #[test]
 fn attempt_from_a_different_host_queue_cannot_contribute_bytes() {
+    let _capacity = crate::scratch::capacity();
     let mut stores = [Site::new(), Site::new()].map(|site| {
         let mut store = site.create();
         store.submit(&["same"]).unwrap();
@@ -434,6 +393,7 @@ fn attempt_from_a_different_host_queue_cannot_contribute_bytes() {
 
 #[test]
 fn same_directory_rejects_another_queue_even_while_visibly_empty() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     let other = site.path.with_extension("second");
@@ -454,6 +414,7 @@ fn same_directory_rejects_another_queue_even_while_visibly_empty() {
 
 #[test]
 fn abandonment_is_explicit_atomic_bound_to_the_review_and_terminal() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     store.submit(&["a", "b", "waiting"]).unwrap();
@@ -514,6 +475,7 @@ fn abandonment_is_explicit_atomic_bound_to_the_review_and_terminal() {
 
 #[test]
 fn a_transient_change_invalidates_the_opening_even_if_the_bytes_return() {
+    let _capacity = crate::scratch::capacity();
     for document in [false, true] {
         let site = Site::new();
         let mut store = site.create();
@@ -552,6 +514,7 @@ fn a_transient_change_invalidates_the_opening_even_if_the_bytes_return() {
 
 #[test]
 fn damaged_or_noncanonical_documents_are_never_rewritten_during_recovery() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     store.submit(&["a"]).unwrap();
@@ -585,6 +548,7 @@ fn damaged_or_noncanonical_documents_are_never_rewritten_during_recovery() {
 
 #[test]
 fn waiting_cancellation_checks_the_attempt_and_never_takes_a_running_reservation() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     store.submit(&["hold", "pending", "retry"]).unwrap();
@@ -626,6 +590,7 @@ fn waiting_cancellation_checks_the_attempt_and_never_takes_a_running_reservation
 
 #[test]
 fn an_old_well_formed_queue_cannot_resurrect_a_completed_delivery_after_owner_loss() {
+    let _capacity = crate::scratch::capacity();
     for replace in [false, true] {
         let site = Site::new();
         let mut store = site.create();
@@ -660,6 +625,7 @@ fn an_old_well_formed_queue_cannot_resurrect_a_completed_delivery_after_owner_lo
 
 #[test]
 fn losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let mut store = site.create();
     store.submit(&["first"]).unwrap();
@@ -691,6 +657,7 @@ fn losing_the_scratch_document_does_not_make_its_name_a_new_simple_queue() {
 
 #[test]
 fn checkpoint_must_be_present_private_bounded_and_current_before_any_recovery() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let record = site.path.with_extension("checkpoint.lock");
     fs::write(&record, b"owned-by-another-queue").unwrap();
@@ -738,6 +705,7 @@ fn checkpoint_must_be_present_private_bounded_and_current_before_any_recovery() 
 
 #[test]
 fn another_queue_or_a_replaced_record_cannot_complete_the_current_attempt() {
+    let _capacity = crate::scratch::capacity();
     let site = Site::new();
     let record = site.path.with_extension("checkpoint.lock");
     let mut store = site.create();
