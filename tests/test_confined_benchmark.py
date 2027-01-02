@@ -73,13 +73,31 @@ class ConfinementTests(unittest.TestCase):
 
     def test_replaced_mount_before_measurement_closes_reservations(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(benchmark.output_ledger, "configured_binding", return_value=None), \
-                    patch.object(policy, "volume", side_effect=[1, 1, 2]), \
+            with patch.object(benchmark.output_ledger, "configured_binding", return_value=Mock()), \
+                    patch.object(policy, "restrict_supervisor") as restrict, \
+                    patch.object(benchmark.workspace_output, "binding", return_value=None), \
+                    patch.object(policy, "volume", side_effect=[1, 1, 1, 2]) as volumes, \
                     patch.object(benchmark, "_run", side_effect=AssertionError), \
                     patch.object(tempfile, "gettempdir", return_value=directory), \
                     self.assertRaises(OSError):
                 benchmark._supervise("0" * 40, volatile=False)
+            restrict.assert_called_once()
+            self.assertEqual(volumes.call_count, 4)
             self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_unapproved_channel_suppresses_even_the_diagnostic(self):
+        with patch.object(benchmark.sys, "platform", "linux"), \
+                patch.object(policy, "check_channels", side_effect=OSError), \
+                patch.object(benchmark, "report_error", side_effect=AssertionError), \
+                patch.object(benchmark, "_supervise", side_effect=AssertionError):
+            self.assertEqual(benchmark.main(["a" * 40]), 1)
+
+    def test_unexpected_descriptor_is_a_failure_before_confinement(self):
+        with patch.object(os, "listdir", return_value=["0", "1", "2", "3", "7"]), \
+                patch.object(os, "fstat") as inspect, self.assertRaises(OSError):
+            policy._closed_descriptors({0, 1, 2, 3})
+        inspect.assert_called_once_with(7)
+
 
     def test_prepared_inputs_never_recreate_a_changed_file_or_fall_back(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -109,7 +127,7 @@ class ConfinementTests(unittest.TestCase):
                 patch.object(benchmark, "_read", return_value=b"R"), \
                 patch.object(benchmark.subprocess, "Popen", return_value=process) as start, \
                 self.assertRaises(OSError):
-            benchmark._run([], "0" * 40, Mock())
+            benchmark._run([], "0" * 40, Mock(), None)
         child.stdin.write.assert_not_called()
         child.kill.assert_called_once()
         child.wait.assert_called_once_with(timeout=5)
@@ -128,7 +146,7 @@ class ConfinementTests(unittest.TestCase):
                 patch.object(benchmark.subprocess, "Popen", return_value=process), \
                 patch.object(benchmark, "_validate", side_effect=AssertionError), \
                 self.assertRaises(KeyboardInterrupt):
-            benchmark._run([], "0" * 40, Mock())
+            benchmark._run([], "0" * 40, Mock(), None)
         child.stdin.write.assert_called_once_with(b"G")
         child.kill.assert_called_once()
         child.wait.assert_called_once_with(timeout=5)

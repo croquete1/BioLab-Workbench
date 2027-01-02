@@ -33,6 +33,12 @@ def verify():
                             stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
     require(result.returncode == 1 and not result.stdout)
     check(0)
+    # Um ficheiro regular, mesmo de diagnóstico, impede qualquer saída.
+    with installation.ledger.open("rb") as inherited:
+        result = subprocess.run([*command, benchmark.__file__, REVISION], env={}, cwd="/",
+                                stdin=inherited, capture_output=True, timeout=20)
+        require(result.returncode == 1 and not result.stdout and not result.stderr)
+    check(0)
     for count in (306, 612):
         subprocess.run([*command, str(Path(__file__).resolve()), "--once"],
                        env={}, cwd="/", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

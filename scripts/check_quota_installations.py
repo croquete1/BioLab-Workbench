@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from .output_quota import UNIT, reserve
+from .output_quota import Reservation, UNIT, reserve
 
 
 def require(condition, message):
@@ -244,6 +244,42 @@ with temporary_inputs({"previous": bytes(65537), "current": b"b"}) as area:
     inputs(second, False)
     require(ledger.read_bytes() == balance(37), "Perda do débito após limpeza")
     full = balance(640)
+
+    # Chegar ao limite sem editar as células, atravessando saídas reais
+    # de processos distintos. As provas de fronteira com saldos preparados
+    # continuam abaixo e não substituem esta medição.
+    def retained(folder, name, units):
+        path = folder / "reports" / name
+        length = units * UNIT
+        with path.open("rb", buffering=0) as source:
+            before = os.fstat(source.fileno())
+            charge = Reservation(length)
+            require(before.st_nlink == 1 and before.st_size == length
+                    and charge._physical_size(source.fileno(), before) == length,
+                    "Atribuição física incompleta")
+            block = bytes(UNIT)
+            for _ in range(units):
+                require(source.read(UNIT) == block, "Bloco anterior alterado")
+            require(not source.read(1) and os.path.samestat(before, path.lstat()),
+                    "Objeto retido alterado")
+            charge.verify(source.fileno())
+            return before
+
+    publish(first, "capacity-a", 512 * UNIT, 0)
+    require(ledger.read_bytes() == balance(549), "Primeiro produtor sem débito físico")
+    attempt(second, "capacity-rust", "archive", True)
+    require(ledger.read_bytes() == balance(552), "Arquivo Rust sem débito")
+    publish(second, "capacity-b", 88 * UNIT, 0)
+    require(ledger.read_bytes() == full, "Saldo completo não confirmado")
+    items = ((first, "capacity-a", 512), (second, "capacity-b", 88))
+    original_files = [retained(*item) for item in items]
+    publish(first, "refused-after-restart", 1, 1)
+    attempt(second, "refused-archive", "archive-full", True)
+    require(ledger.read_bytes() == full, "Recusa alterou a dívida")
+    for item, before in zip(items, original_files, strict=True):
+        require(os.path.samestat(before, retained(*item)), "Substituição após recusa")
+    print("PASS 640 débitos reais, 600 unidades físicas conferidas e recusas Rust/Python")
+
     # Um marcador e duas extensões. Com apenas duas livres a segunda
     # reserva tem de falhar, e a primeira é restituída ao sair.
     slot = "reservations_require_the_original_volume_directory_and_distinct_objects"

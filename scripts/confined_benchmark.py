@@ -91,14 +91,14 @@ def _validate(payload, revision):
     return payload
 
 
-def _run(folders, revision, confirm):
+def _run(folders, revision, confirm, errors):
     inherited = int(policy.status(os.getpid())[b"Seccomp_filters"][0])
     deadline = time.monotonic() + TIMEOUT
     command = [sys.executable, "-I", "-S", "-B", "-X", "utf8", "-W", "error",
                str(Path(__file__).resolve()), "--reader", str(os.getpid()), revision,
                *(folder.name for folder in folders)]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, env={}, close_fds=True,
+                          stderr=errors, env={}, close_fds=True,
                           cwd="/", bufsize=0) as child:
         try:
             require(_read(child.stdout, deadline, 1) == READY)
@@ -133,17 +133,26 @@ def _supervise(revision, *, volatile):
                 and policy.volume(domain, volatile=volatile) == original)
 
     with ExitStack() as stack:
+        errors = stack.enter_context(open(os.devnull, "wb", buffering=0))
+        policy.restrict_supervisor(domain.installation, errors.fileno())
+        confirm()
         folders = []
         for files in plan():
             confirm()
             folders.append(stack.enter_context(workspace_output.temporary_inputs(files)))
         require(len(folders) == CASES)
-        result = _run(folders, revision, confirm)
+        result = _run(folders, revision, confirm, errors)
     confirm()
     return result
 
 
 def main(args):
+    if sys.platform == "linux":
+        try:
+            policy.check_channels()
+        except OSError:
+            # Nem o diagnóstico pode escrever num ficheiro herdado.
+            return 1
     try:
         require(sys.platform == "linux" and sys.flags.isolated and sys.flags.no_site
                 and sys.flags.dont_write_bytecode)

@@ -11,7 +11,13 @@ from .output_quota import UNIT, _CAPACITY
 
 MAX_VOLUME = UNIT * _CAPACITY
 MOUNT_LIMIT = 1024 * 1024
-READ_FILE = 1 << 2
+WRITE_FILE, READ_FILE = 1 << 1, 1 << 2
+REMOVE_DIR, REMOVE_FILE = 1 << 4, 1 << 5
+MAKE_DIR, MAKE_REG = 1 << 7, 1 << 8
+TRUNCATE = 1 << 14
+# Todos os direitos de alteração de entradas do ABI 3, incluindo REFER.
+MUTATIONS = WRITE_FILE | sum(1 << bit for bit in range(4, 15))
+PREPARATION = WRITE_FILE | REMOVE_DIR | REMOVE_FILE | MAKE_DIR | MAKE_REG | TRUNCATE
 CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446
 PR_SET_DUMPABLE, PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP = 4, 38, 22
 
@@ -102,24 +108,27 @@ class _PathRule(c.Structure):
     _fields_ = [("rights", c.c_uint64), ("fd", c.c_int32)]
 
 
-def _landlock(lib, paths):
+def _landlock(lib, entries, *, writer=False):
     # ABI 3 cobre TRUNCATE. A partir de ABI 5 incluir IOCTL_DEV.
     require(c.sizeof(_PathRule) == 12)
     syscall = lib.syscall
     syscall.restype = c.c_long
     abi = syscall(CREATE_RULESET, None, 0, 1)
     require(abi >= 3)
-    handled = c.c_uint64((1 << (16 if abi >= 5 else 15)) - 1)
+    handled = c.c_uint64(MUTATIONS if writer else (1 << (16 if abi >= 5 else 15)) - 1)
     rules = syscall(CREATE_RULESET, c.byref(handled), c.sizeof(handled), 0)
     require(rules >= 0)
     try:
-        for path in paths:
+        for path, rights, directory in entries:
             fd = os.open(path, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
             try:
                 info = os.fstat(fd)
-                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-                        and os.path.samestat(info, path.lstat()))
-                rule = _PathRule(READ_FILE, fd)
+                require(os.path.samestat(info, path.lstat()))
+                if directory:
+                    require(stat.S_ISDIR(info.st_mode))
+                else:
+                    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+                rule = _PathRule(rights, fd)
                 require(syscall(ADD_RULE, rules, 1, c.byref(rule), 0) == 0)
             finally:
                 os.close(fd)
@@ -137,13 +146,86 @@ class _Program(c.Structure):
     _fields_ = [("count", c.c_ushort), ("items", c.POINTER(_Insn))]
 
 
+def _apply_filter(lib, rows):
+    require(c.sizeof(_Insn) == 8 and c.sizeof(_Program) == 16)
+    instructions = (_Insn * len(rows))(*rows)
+    program = _Program(len(rows), instructions)
+    require(lib.prctl(PR_SET_SECCOMP, 2, c.byref(program), 0, 0) == 0)
+
+
+def _supervisor_filter(lib):
+    # Só AF_UNIX para as reservas locais. Sem ligações, escuta ou envio.
+    load, equal, ret = 0x20, 0x15, 0x06
+    deny = _Insn(ret, 0, 0, 0x00050000 | errno.EPERM)
+    allow = _Insn(ret, 0, 0, 0x7fff0000)
+    rows = [_Insn(load, 0, 0, 4), _Insn(equal, 1, 0, 0xc000003e), deny,
+            _Insn(load, 0, 0, 0), _Insn(0x35, 0, 1, 0x40000000), deny,
+            _Insn(equal, 0, 4, 41), _Insn(load, 0, 0, 16),
+            _Insn(equal, 0, 1, socket.AF_UNIX), allow, deny]
+    # connect..recvmsg, listen, socketpair, accept4, recvmmsg, sendmmsg,
+    # io_uring e obtenção de descritores de outros processos.
+    for number in (*range(42, 48), 50, 53, 288, 299, 307, 425, 426, 427, 438):
+        rows.extend((_Insn(equal, 0, 1, number), deny))
+    rows.append(allow)
+    _apply_filter(lib, rows)
+
+
+def _closed_descriptors(allowed):
+    # A enumeração pode incluir o próprio descritor já fechado pelo listdir.
+    for name in os.listdir("/proc/self/fd"):
+        if int(name) not in allowed:
+            try:
+                os.fstat(int(name))
+            except OSError as exc:
+                require(exc.errno == errno.EBADF)
+            else:
+                raise OSError("Descritor inesperado.")
+
+
+def check_channels():
+    null = os.stat(os.devnull)
+    for fd in (0, 1, 2):
+        info = os.fstat(fd)
+        require(stat.S_ISFIFO(info.st_mode) or os.isatty(fd) or os.path.samestat(info, null))
+
+
+def restrict_supervisor(installation, errors):
+    """Aplicar só no processo dedicado. A política persiste até à saída."""
+    require(sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
+            and len(os.listdir("/proc/self/task")) == 1)
+    check_channels()
+    require(errors > 2 and os.path.samestat(os.fstat(errors), os.stat(os.devnull)))
+    _closed_descriptors({0, 1, 2, errors})
+    lib = c.CDLL(None, use_errno=True)
+    require(lib.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0)
+    before = int(status(os.getpid())[b"Seccomp_filters"][0])
+    _landlock(lib, ((installation.ledger, WRITE_FILE, False),
+                    (installation.root, PREPARATION, True)), writer=True)
+    # O mesmo destino de diagnóstico abriu antes da redução de direitos.
+    try:
+        extra = os.open(os.devnull, os.O_WRONLY)
+    except OSError as exc:
+        require(exc.errno == errno.EACCES)
+    else:
+        os.close(extra)
+        raise OSError("Escrita exterior não restringida.")
+    _supervisor_filter(lib)
+    fields = status(os.getpid())
+    require(fields[b"NoNewPrivs"] == [b"1"] and fields[b"Seccomp"] == [b"2"]
+            and fields[b"Seccomp_filters"] == [str(before + 1).encode("ascii")])
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM):
+            raise OSError("Rede não restringida.")
+    except OSError as exc:
+        require(exc.errno == errno.EPERM)
+
+
 def _filter(lib):
     # Linux x86-64, asm/unistd_64.h. Só leitura, memória não executável,
     # sinais, relógio e os canais de controlo. Nenhuma criação de processos.
     load, equal, ret, bits = 0x20, 0x15, 0x06, 0x45
     deny = _Insn(ret, 0, 0, 0x00050000 | errno.EPERM)
     allow = _Insn(ret, 0, 0, 0x7fff0000)
-    require(c.sizeof(_Insn) == 8 and c.sizeof(_Program) == 16)
     rows = [_Insn(load, 0, 0, 4), _Insn(equal, 1, 0, 0xc000003e), deny,
             _Insn(load, 0, 0, 0)]
     for number, mask in ((257, os.O_ACCMODE | os.O_CREAT | os.O_TRUNC | os.O_APPEND
@@ -156,9 +238,7 @@ def _filter(lib):
                    318, 332):
         rows.extend((_Insn(equal, 0, 1, number), allow))
     rows.append(deny)
-    instructions = (_Insn * len(rows))(*rows)
-    program = _Program(len(rows), instructions)
-    require(lib.prctl(PR_SET_SECCOMP, 2, c.byref(program), 0, 0) == 0)
+    _apply_filter(lib, rows)
 
 
 def bind_parent(parent):
@@ -169,14 +249,7 @@ def bind_parent(parent):
             and len(os.listdir("/proc/self/task")) == 1)
     _process_identity(status(os.getpid()))
     require(all(stat.S_ISFIFO(os.fstat(fd).st_mode) for fd in (0, 1)))
-    for name in os.listdir("/proc/self/fd"):
-        if int(name) > 2:
-            try:
-                os.fstat(int(name))
-            except OSError as exc:
-                require(exc.errno == errno.EBADF)
-            else:
-                raise OSError("Descritor inesperado.")
+    _closed_descriptors({0, 1, 2})
     require(os.path.samestat(os.fstat(2), os.stat("/dev/null")))
     lib = c.CDLL(None, use_errno=True)
     require(lib.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0)
@@ -195,7 +268,7 @@ def bind_parent(parent):
 
 def confine(paths, ledger):
     lib = c.CDLL(None, use_errno=True)
-    _landlock(lib, paths)
+    _landlock(lib, ((path, READ_FILE, False) for path in paths))
     _filter(lib)
     for call, code in ((lambda: open(__file__, "rb"), errno.EACCES),
                        (lambda: open(ledger, "rb"), errno.EACCES),
