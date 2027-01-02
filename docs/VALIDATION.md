@@ -7,6 +7,14 @@
 5. Verificar se fontes sustentam afirmações, se a visualização deriva dos dados reais e se as conclusões excedem o âmbito do modelo. Revisão humana obrigatória antes de divulgação científica.
 6. Guardar metadados e evidências necessárias, eliminar temporários da própria operação e respeitar políticas de retenção e quotas.
 
+## Leitor separado de benchmarks
+
+Executar `python -B -X utf8 -W error -m unittest tests.test_confined_benchmark`. Exigir recusa de aliases, montagens subordinadas, excesso de capacidade total mesmo com pouco espaço livre, observação incompleta, alteração da entrada e perda da identidade da montagem. Cancelar após o sinal de prontidão sem publicar o prefixo.
+
+Em contentor Linux x86-64 descartável, sem rede, privilégios ou credenciais, com imagem e código conferidos, usar exclusivamente um tmpfs vazio de 40 MiB em `/scratch`, privado com `nosuid,nodev,noexec`. Preparar saldo sintético novo na raiz e perfil separado vinculado a `/scratch/reports` segundo o [procedimento de instalação](WORKSPACE.md#perfil-de-publicação-instalado). Executar `python3 -I -S -B -X utf8 -W error scripts/check_confined_benchmark.py`. A CLI normal deve recusar antes de debitar. O [ensaio volátil](../scripts/check_confined_benchmark.py) exige 306 e 612 unidades depois de dois supervisores distintos e recusa antes do terceiro leitor com 640 unidades debitadas, sem resíduos. Não reutilizar o saldo do ensaio.
+
+No volume ext4 provisionado de forma independente repetir o [percurso normal](WORKSPACE.md#medição-com-leitor-separado), medir blocos, conferir débitos após reinício e provar a recusa de crescimento pelo sistema operativo. O ensaio em memória não comprova persistência nem a cobertura de Windows.
+
 ## Débito persistente da fila
 
 Executar `python -B -X utf8 -W error -m unittest tests.test_workspace_output tests.test_benchmark_a2_export tests.test_benchmark_queue_compare tests.test_queue_matching tests.test_benchmark_exchange_log tests.test_benchmark_evidence tests.test_benchmark_suite`. Conferir que as cinco medições mínimas consomem em conjunto 17 unidades no perfil de teste. Verificar cancelamento, colisão da pasta, substituição de membro, falha de limpeza e recusa por saldo insuficiente. No ensaio de duas instalações interromper o primeiro processo com a pasta ativa. O segundo deve conservar a dívida do primeiro e terminar sem novos resíduos.

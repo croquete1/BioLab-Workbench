@@ -10,7 +10,7 @@ import sys
 import time
 import tracemalloc
 
-from .workspace_output import temporary_inputs
+from .benchmark_inputs import temporary_inputs
 from . import queue_compare as qc, queue_summary as qs
 
 SIZES = (1, 100, qs.MAX_JOBS)

@@ -71,6 +71,14 @@ Antes de atualizar, verificar o suporte de pré-alocação e ligações físicas
 
 A preparação, as verificações de identidade e a limpeza ficam fora dos intervalos cronometrados. Os bytes originais mantêm-se em memória para comparação até à limpeza. A medição de memória da operação não inclui essa preparação. Uma saída abrupta pode deixar a pasta e os ficheiros. Preservar entradas desconhecidas para reconciliação. Mesmo a remoção confirmada dos nomes não restitui o saldo, pois não prova a libertação física de todos os blocos.
 
+### Medição com leitor separado
+
+O percurso adicional requer Linux x86-64, Python isolado, Landlock ABI 3 ou posterior, seccomp e o [perfil protegido](#perfil-de-publicação-instalado). Usar uma instalação de confiança com o código separado do volume de dados. A raiz da montagem ext4 privada contém o saldo e uma subpasta direta para as entradas. O sistema de ficheiros tem de ter até 40 MiB no total e as opções `rw,nosuid,nodev,noexec`. As pastas e o saldo pertencem ao utilizador sem privilégios e não concedem acesso ao grupo ou a outros. Montagem e administração são pré-condições externas. Não formatar, redimensionar ou repor um volume existente para executar o teste.
+
+Com a revisão declarada de 40 dígitos hexadecimais minúsculos em `REVISAO`, executar `python3 -I -S -B -X utf8 -W error scripts/confined_benchmark.py "$REVISAO"`. O resultado é o relatório v2 com uma amostra por caso. A execução inclui a conferência das comparações de evidências. O ensaio sintético consumiu 306 unidades de 64 KiB. Uma tentativa parcial pode consumir saldo sem publicar resultados. Conferir os resíduos e reconciliar a dívida antes de repetir. Proteger também o destino de stdout.
+
+Os comandos anteriores mantêm os seus contratos. Não os usar como alternativa a uma recusa deste perfil. Windows, outras arquiteturas e instalações de desenvolvimento não podem produzir esta prova. Consultar os [limites do leitor](ADR-002.md).
+
 ### Perfil de publicação instalado
 
 O ficheiro obrigatório [output_profile.json](../scripts/output_profile.json) da árvore de fontes declara `development-v1`. Serve para desenvolvimento com as reservas ativas e não permite qualificar o produto. A instalação protegida exige um perfil local preparado pelo administrador, guardado com o código imutável. Não distribuir o perfil local, que contém caminhos e identidades do sistema.

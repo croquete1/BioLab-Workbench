@@ -41,6 +41,10 @@ A aplicação visual, a política de execução, as reservas e os adaptadores ci
 - **Estados de execução:** em fila, em curso, concluído, falhou, cancelado e interrompido. **Estados de interpretação:** não avaliado, inconclusivo, consistente/inconsistente com referência; nunca “medicamento aprovado”.
 - **Modelo de ameaça inicial:** código de terceiros, conteúdo externo malicioso, fuga de dados, consumo de recursos, resultados adulterados e utilização indevida. Operações privilegiadas e funções de risco fora do âmbito inicial.
 
+## Confinamento do leitor de medições
+
+O [ADR-002](ADR-002.md) propõe um leitor Linux separado sem escrita. O supervisor mantém o saldo e as entradas até à validação final. A [operação](WORKSPACE.md#medição-com-leitor-separado) é optativa e recusa um volume não qualificado.
+
 ## Decisão F02.3 sobre reservas nativas
 
 A revisão técnica não independente foi autorizada pelo proprietário para as correções de quotas e isolamento da F02.3. O merge fica com o proprietário. Mantêm-se a revisão posterior, a validação por plataforma e as restrições de execução e divulgação científica.

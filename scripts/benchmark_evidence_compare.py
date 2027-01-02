@@ -9,7 +9,7 @@ import statistics
 import time
 import tracemalloc
 
-from .workspace_output import temporary_inputs
+from .benchmark_inputs import temporary_inputs
 from . import benchmark_evidence as evidence, benchmark_suite as suite, demo_panel
 from . import hardware_summary, nvidia_summary
 from .cli_exit import exit_cli, report_error, write_output

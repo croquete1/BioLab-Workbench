@@ -11,7 +11,7 @@ import sys
 import time
 import tracemalloc
 
-from .workspace_output import temporary_inputs
+from .benchmark_inputs import temporary_inputs
 from . import queue_compare as qc, queue_summary as qs
 from .benchmark_queue_compare import canonical
 

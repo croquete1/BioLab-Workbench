@@ -11,7 +11,7 @@ import sys
 import time
 import tracemalloc
 
-from .workspace_output import temporary_inputs
+from .benchmark_inputs import temporary_inputs
 from . import exchange_log_pack as ep
 
 SIZES = (1, 4096, ep.MAX_FRAME_BYTES)

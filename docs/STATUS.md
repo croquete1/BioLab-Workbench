@@ -1,6 +1,6 @@
 # Estado do projeto
 
-Atualizado a 2027-01-01. Consulte os critérios no [roadmap](ROADMAP.md) e as entregas e provas anteriores no [histórico](HISTORICO.md).
+Atualizado a 2027-01-02. Consulte os critérios no [roadmap](ROADMAP.md) e as entregas e provas anteriores no [histórico](HISTORICO.md).
 
 **6 de 47 critérios e 2 de 14 fases encerrados (F00 e F01).**
 
@@ -10,6 +10,8 @@ Atualizado a 2027-01-01. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 - **F01 — Auditoria e seleção de upstreams.** RDKit, OpenMM e Mol* passaram nos smoke tests em Linux e Windows, e o proprietário aceitou a arquitetura de núcleo mínimo com adaptadores externos ([ADR-001, opção B](ADR-001.md#adr-001--núcleo-mínimo-ou-fork-integral)). As decisões seguiram o regime F01 assistido do [AGENTS.md](../AGENTS.md): revisão técnica por agente, não independente, sujeita a revisão posterior. Não autorizam integração, execução científica nem redistribuição.
 
 ## Fase atual: F02 — Núcleo local e isolamento
+
+F02.3 · Em `30a3933` passaram os controlos locais Windows e Linux (7/7 com 20 exclusões externas), 710 e 713 testes Rust e oito casos físicos por sistema. O [PR #621](https://github.com/croquete1/BioLab-Workbench/pull/621) acrescenta o [leitor separado](ADR-002.md) para medições sintéticas. Na prova Linux em tmpfs passaram dois supervisores e a recusa por esgotamento do saldo. A primeira execução recusou a leitura tardia da tabela de caracteres ZIP. A versão corrigida prepara a tabela antes de restringir o leitor. Faltam o volume ext4 persistente, o equivalente Windows, a proteção dos restantes produtores e a revisão independente.
 
 F02.3 · Em `c4eecac` passaram os CI locais Windows e Linux (7/7 com 20 exclusões externas), 710 testes Rust em Windows e 713 em Linux e as oito entregas físicas por sistema, sem autenticação da origem. O lote seguinte do [PR #621](https://github.com/croquete1/BioLab-Workbench/pull/621) inclui na quota as [entradas temporárias dos benchmarks](WORKSPACE.md#entradas-temporárias-dos-benchmarks). Falta impor externamente a quota física integral e isolar todos os processos e acessos. A revisão independente e a prova na main continuam pendentes.
 
