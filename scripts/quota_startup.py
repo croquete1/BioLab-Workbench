@@ -6,14 +6,16 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts import output_ledger, workspace_startup
+from scripts import output_ledger, queue_startup, workspace_startup
 from scripts.output_ledger import _require
 
 
-ACTIONS = ("verify", "check-limits", "check-workspace-plan", "publish-workspace", "audit-workspace")
+PUBLISH = {"publish-workspace": workspace_startup.FOLDER, "publish-queue": queue_startup.FOLDER}
+AUDIT = {"audit-workspace": workspace_startup.FOLDER, "audit-queue": queue_startup.FOLDER}
+ACTIONS = ("verify", "check-limits", "check-workspace-plan", "check-queue-plan", *PUBLISH, *AUDIT)
 
 
-def verify(probe: bool, *, require_workspace: bool = False) -> None:
+def verify(probe: bool, *, required: str | None = None) -> None:
     policy = output_ledger._policy()
     policy.writer_limits()
     if probe:
@@ -23,8 +25,8 @@ def verify(probe: bool, *, require_workspace: bool = False) -> None:
     installation = domain.installation
     with installation.locked(domain.profile, readonly=True) as (fd, header, used):
         _require(installation.minimum <= used <= output_ledger._CAPACITY)
-        _require(require_workspace or used < output_ledger._CAPACITY)
-        workspace_startup.retained(installation.root, used, required=require_workspace)
+        _require(required is not None or used < output_ledger._CAPACITY)
+        workspace_startup.retained(installation.root, used, required=required)
         policy.writer_limits()
         _require(output_ledger.configured_binding() == domain
                  and installation.read(fd, domain.profile, header) == used)
@@ -32,14 +34,15 @@ def verify(probe: bool, *, require_workspace: bool = False) -> None:
 
 def execute(action: str) -> None:
     _require(action in ACTIONS)
-    if action == "check-workspace-plan":
+    if action in ("check-workspace-plan", "check-queue-plan"):
         verify(True)
-        _require(workspace_startup.units(workspace_startup.plan()) <= output_ledger._CAPACITY)
-    elif action == "publish-workspace":
+        plan = queue_startup.plan if action == "check-queue-plan" else workspace_startup.plan
+        _require(workspace_startup.units(plan()) <= output_ledger._CAPACITY)
+    elif action in PUBLISH:
         verify(False)
-        workspace_startup.publish(output_ledger.configured_binding())
+        workspace_startup.publish(output_ledger.configured_binding(), PUBLISH[action])
     else:
-        verify(action == "check-limits", require_workspace=action == "audit-workspace")
+        verify(action == "check-limits", required=AUDIT.get(action))
 
 
 def linux_launch(action: str) -> None:
@@ -57,7 +60,7 @@ def linux_launch(action: str) -> None:
     lib = c.CDLL(None, use_errno=True)
     _require(lib.prctl(policy.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0)
     entries = ()
-    if action == "publish-workspace":
+    if action in PUBLISH:
         domain = output_ledger.configured_binding()
         _require(domain is not None and domain.installation.physical)
         installation = domain.installation

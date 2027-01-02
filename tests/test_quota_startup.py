@@ -1,5 +1,6 @@
 """O arranque aceita operações fixas sem comandos nem caminhos do cliente."""
 from pathlib import Path
+import json
 import subprocess
 import tempfile
 import sys
@@ -65,6 +66,50 @@ class WorkspaceStartupTests(unittest.TestCase):
     def set_balance(self, used):
         self.file.write_bytes(self.header + b"\xa5" * used + b"Z" * (640 - used))
 
+    def queue_inputs(self):
+        paths = []
+        for name in startup.queue_startup.INPUTS:
+            path = self.file.parent / name
+            path.write_bytes((Path(__file__).parent / "fixtures" / name).read_bytes())
+            paths.append(path)
+        return paths
+
+    def test_aggregate_debt_and_queue_reopening(self):
+        paths = self.queue_inputs()
+        startup.execute("check-queue-plan")
+        startup.execute("publish-queue")
+        startup.execute("publish-workspace")
+        folder = self.root / "queue-reports"
+        self.assertEqual(len(list(folder.iterdir())), 4)
+        report = json.loads((folder / "recuperacao.json").read_bytes())
+        self.assertEqual(report["outcome"], "consistent")
+        self.assertIs(report["synthetic"], True)
+        comparison = startup.queue_startup.queue_compare.parse_comparison(*(p.read_bytes() for p in paths))
+        self.assertEqual(json.loads((folder / "comparacao.json").read_bytes()), comparison)
+        total = workspace.units(workspace.plan()) + workspace.units(startup.queue_startup.plan())
+        self.assertEqual(self.file.read_bytes().count(b"\xa5"), total)
+        ledger._pinned = None
+        startup.execute("audit-queue")
+        self.set_balance(total - 1)
+        ledger._pinned = None
+        for action in ("verify", "audit-queue", "audit-workspace"):
+            with self.assertRaises(OSError):
+                startup.execute(action)
+        self.set_balance(total)
+        paths[1].unlink()
+        with self.assertRaises(FileNotFoundError):
+            startup.execute("audit-workspace")
+
+    def test_invalid_or_divergent_queue_never_debits(self):
+        before, after = self.queue_inputs()
+        original = self.file.read_bytes()
+        for data in (b"{}", before.read_bytes()):
+            after.write_bytes(data)
+            with self.assertRaises((OSError, ValueError)):
+                startup.execute("publish-queue")
+            self.assertEqual(self.file.read_bytes(), original)
+            self.assertFalse((self.root / "queue-reports").exists())
+
     def test_batch_survives_restart_and_audit_refuses_rollback_or_changes(self):
         startup.execute("publish-workspace")
         plan = workspace.plan()
@@ -108,11 +153,11 @@ class WorkspaceStartupTests(unittest.TestCase):
         original = workspace.retained
         with patch.object(workspace, "retained") as audit:
 
-            def check(root, used, *, required):
+            def check(root, used, *, required, expected=None):
                 if not required:
-                    return original(root, used, required=False)
+                    return original(root, used, required=None)
                 with patch.object(workspace.output_quota.Reservation, "_occupied", return_value=0):
-                    original(root, used, required=True)
+                    original(root, used, required=required, expected=expected)
 
             audit.side_effect = check
             with self.assertRaises(OSError):

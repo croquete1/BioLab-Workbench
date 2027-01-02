@@ -1,8 +1,8 @@
-"""Publicação fixa da demonstração, sem destinos ou entradas do cliente."""
+"""Publicação de lotes fixos, sem destinos ou entradas do cliente."""
 import os
 from pathlib import Path
 
-from . import output_ledger, output_quota, workspace_output
+from . import output_ledger, output_quota, queue_startup, workspace_output
 from .output_ledger import _require
 
 FOLDER = "workspace-demo"
@@ -37,16 +37,32 @@ def _inventory(folder: Path, files: dict[str, bytes]) -> dict[str, os.stat_resul
     return found
 
 
-def retained(root: Path, used: int, *, required: bool) -> None:
-    folder = root / FOLDER
-    try:
-        identity = workspace_output._directory(folder)
-    except FileNotFoundError:
-        if required:
-            raise
-        return
-    files = plan()
-    _require(used >= units(files))
+def _plan(name: str) -> dict[str, bytes]:
+    _require(name in (FOLDER, queue_startup.FOLDER))
+    return plan() if name == FOLDER else queue_startup.plan()
+
+
+def retained(root: Path, used: int, *, required: str | None,
+             expected: dict[str, bytes] | None = None) -> None:
+    _require(required in (None, FOLDER, queue_startup.FOLDER))
+    total = 0
+    for name in (FOLDER, queue_startup.FOLDER):
+        folder = root / name
+        try:
+            identity = workspace_output._directory(folder)
+        except FileNotFoundError:
+            if required == name:
+                raise
+            continue
+        files = _plan(name)
+        if name == required and expected is not None:
+            _require(files == expected)
+        total += units(files)
+        _require(used >= total)
+        _audit(folder, identity, files)
+
+
+def _audit(folder: Path, identity: os.stat_result, files: dict[str, bytes]) -> None:
     original = _inventory(folder, files)
     for name, data in files.items():
         path = folder / name
@@ -62,26 +78,26 @@ def retained(root: Path, used: int, *, required: bool) -> None:
     workspace_output._directory(folder, identity)
 
 
-def publish(domain: output_ledger.Binding | None) -> None:
+def publish(domain: output_ledger.Binding | None, name: str) -> None:
     _require(domain is not None)
     installation = domain.installation
     _require(installation.physical and output_ledger.configured_binding() == domain)
-    files = plan()
+    files = _plan(name)
     debit = units(files)
     output_ledger._policy().writer_limits()
     with installation.locked(domain.profile, readonly=True) as (_, _, before):
         _require(before + debit <= output_quota._CAPACITY)
-    folder = installation.root / FOLDER
-    with workspace_output.output_batch(folder, {name: len(data) for name, data in files.items()},
+    folder = installation.root / name
+    with workspace_output.output_batch(folder, {key: len(data) for key, data in files.items()},
                                        rollback=True) as member:
-        for name, data in files.items():
-            member(name, data)
+        for filename, data in files.items():
+            member(filename, data)
     # Uma alteração concorrente impede a confirmação. Nunca eliminar o lote
     # publicado nem devolver a dívida após uma observação incerta.
     domain.confirm(debit)
     with installation.locked(domain.profile, readonly=True) as (fd, header, used):
         _require(used == before + debit)
-        retained(installation.root, used, required=True)
+        retained(installation.root, used, required=name, expected=files)
         output_ledger._policy().writer_limits()
         _require(output_ledger.configured_binding() == domain
                  and installation.read(fd, domain.profile, header) == used)
