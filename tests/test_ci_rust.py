@@ -164,12 +164,13 @@ class RustCITests(unittest.TestCase):
         import tomllib
         from scripts import ci_rust_target
         with patch.object(ci_rust_target.sys, "platform", "linux"):
-            for name in ("biolab_core", "queue", "recovery", "recovery_scratch", "recovery_tracked"):
+            for name in ("biolab_core", "queue", "recovery", "recovery_scratch", "recovery_tracked",
+                         "exchange_process"):
                 binary = f"{name}-0123456789abcdef"
                 self.assertEqual(ci_rust_target.test_args(binary, []), ["--test-threads=1"])
                 explicit = ["--test-threads=8"]
                 self.assertEqual(ci_rust_target.test_args(binary, explicit), explicit)
-            for name in ("queue_cli", "exchange_process", "scratch_limit", "workspace"):
+            for name in ("queue_cli", "exchange_disposable", "scratch_limit", "workspace"):
                 self.assertEqual(ci_rust_target.test_args(f"{name}-0123456789abcdef", []), [])
         with patch.object(ci_rust_target.sys, "platform", "win32"):
             self.assertEqual(ci_rust_target.test_args("queue-0123456789abcdef.exe", []), [])

@@ -10,7 +10,9 @@ import tempfile
 
 # Cada alvo tem um único registo persistente. Os cenários de morte do
 # dono não podem concorrer com escritas de cenários alheios nesse registo.
-CRASH_TARGETS = frozenset({"biolab_core", "queue", "recovery", "recovery_scratch", "recovery_tracked"})
+CRASH_TARGETS = frozenset({
+    "biolab_core", "queue", "recovery", "recovery_scratch", "recovery_tracked", "exchange_process",
+})
 
 
 def test_args(binary, args):

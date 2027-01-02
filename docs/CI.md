@@ -100,7 +100,7 @@ Para validar a cobertura, disponibilizar os dois CPython exatos em cada executor
 
 ## Instalações dos testes Rust
 
-Em Linux, a invocação sem argumentos de libtest para `biolab_core`, `queue`, `recovery`, `recovery_scratch` e `recovery_tracked` executa os casos independentes em série dentro de cada instalação. Os ensaios de queda lançam filhos no mesmo registo de quota. A carga dos restantes casos pode interferir na preparação antes da saída deliberada. Mantêm-se o mesmo saldo entre casos, os limites de tempo, os processos e as disputas explícitas de cada teste, os 19 alvos e as identidades obrigatórias. Os outros alvos e o Windows conservam o escalonamento normal. Argumentos explícitos permitem a prova adicional em paralelo. Não repetir automaticamente uma falha.
+Em Linux, a invocação sem argumentos de libtest para `biolab_core`, `queue`, `recovery`, `recovery_scratch`, `recovery_tracked` e `exchange_process` executa os casos independentes em série dentro de cada instalação. Os ensaios de queda lançam filhos no mesmo registo de quota. A carga dos restantes casos pode interferir na preparação antes da saída deliberada. Mantêm-se o mesmo saldo entre casos, os limites de tempo, os processos e as disputas explícitas de cada teste, os 19 alvos e as identidades obrigatórias. Os restantes alvos Linux conservam o escalonamento normal. Em Windows mantém-se a sequência específica de `exchange_disposable`. Argumentos explícitos permitem a prova adicional em paralelo. Não repetir automaticamente uma falha.
 
 Consultar também `output.text` e as anotações do Check Run por SHA, mesmo quando o estado do commit não tem URL de registo.
 
