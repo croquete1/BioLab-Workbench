@@ -152,11 +152,21 @@ class Installation:
 
 
 def rust_build_environment(ledger: Path, root: Path) -> dict[str, str]:
+    return _build_environment(Installation(ledger, root, physical=True))
+
+
+def _build_environment(installation: Installation) -> dict[str, str]:
     """Valores de compilação locais. Nunca aceitar uma identidade fornecida pelo cliente."""
-    installation = Installation(ledger, root)
+    ledger, root = installation.ledger, installation.root
     profile, _ = installation.snapshot()
     with installation.locked(profile) as (fd, header, used):
+        pin = "fixture-v1"
+        if installation.physical:
+            measure = json.loads(profile)[-1]
+            identity = measure[0] if sys.platform == "win32" else f"ext4:{measure[3]}"
+            pin = f"{identity}|{measure[2]}"
         values = {
+            "BIOLAB_QUOTA_VOLUME": pin,
             "BIOLAB_QUOTA_LEDGER_PATH": str(ledger),
             "BIOLAB_QUOTA_LEDGER_ID": header.decode("ascii").removeprefix("biolab-quota-v1 ").rstrip("\n"),
             "BIOLAB_QUOTA_ROOT_PATH": str(root),

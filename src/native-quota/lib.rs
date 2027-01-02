@@ -199,10 +199,153 @@ mod os {
     }
 }
 
+/// Comparar o suporte do descritor bloqueado com a medição do instalador.
+/// O saldo lógico não pode alargar o volume.
+pub fn matches_volume(file: &std::fs::File, pin: &str) -> bool {
+    // A biblioteca final não aceita o perfil do ensaio entre instalações.
+    #[cfg(debug_assertions)]
+    if pin == "fixture-v1" {
+        return true;
+    }
+    volume(file).is_some_and(|(identity, bytes)| matches_capacity(pin, &identity, bytes))
+}
+
+fn matches_capacity(pin: &str, identity: &str, bytes: u64) -> bool {
+    bytes > 0 && bytes <= 40 * 1024 * 1024 && pin == format!("{identity}|{bytes}")
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    target_pointer_width = "64"
+))]
+fn volume(file: &std::fs::File) -> Option<(String, u64)> {
+    use std::{io::Read, os::fd::AsRawFd};
+    // ABI statfs de Linux x86-64, incluindo f_fsid e os campos de reserva.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Stats {
+        kind: u64,
+        block_size: u64,
+        blocks: u64,
+        counts: [u64; 4],
+        fsid: [i32; 2],
+        name_max: u64,
+        fragment: u64,
+        flags: u64,
+        spare: [u64; 4],
+    }
+    const _: () = assert!(std::mem::size_of::<Stats>() == 120);
+    extern "C" {
+        fn fstatfs(fd: i32, stats: *mut Stats) -> i32;
+    }
+    let fd = file.as_raw_fd();
+    let mut stats = Stats::default();
+    // SAFETY: o descritor emprestado permanece aberto e Stats tem o layout nativo.
+    if unsafe { fstatfs(fd, &mut stats) } != 0
+        || stats.kind != 0xef53
+        || stats.flags & 15 != 14 // rw, nosuid, nodev, noexec
+        || stats.fragment == 0
+        || stats.fragment != stats.block_size
+    {
+        return None;
+    }
+    let mut info = String::new();
+    std::fs::File::open(format!("/proc/self/fdinfo/{fd}"))
+        .ok()?
+        .take(4097)
+        .read_to_string(&mut info)
+        .ok()?;
+    let mut ids = info.lines().filter_map(|line| line.strip_prefix("mnt_id:"));
+    let mount = ids.next()?.trim().parse::<u64>().ok()?;
+    if info.len() > 4096 || !info.ends_with('\n') || mount == 0 || ids.next().is_some() {
+        return None;
+    }
+    Some((
+        format!("ext4:{mount}"),
+        stats.blocks.checked_mul(stats.fragment)?,
+    ))
+}
+
+#[cfg(all(windows, target_pointer_width = "64"))]
+fn volume(file: &std::fs::File) -> Option<(String, u64)> {
+    use std::{ffi::c_void, os::windows::io::AsRawHandle};
+    #[repr(C)]
+    #[derive(Default)]
+    struct Space {
+        actual: u64,
+        other: [u64; 10],
+        sectors: u32,
+        sector_bytes: u32,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFinalPathNameByHandleW(
+            file: *mut c_void,
+            buf: *mut u16,
+            size: u32,
+            flags: u32,
+        ) -> u32;
+        fn GetDiskSpaceInformationW(path: *const u16, space: *mut Space) -> i32;
+    }
+    let mut path = [0u16; 1024];
+    // SAFETY: identificador emprestado e comprimento em unidades UTF-16.
+    let len = unsafe {
+        GetFinalPathNameByHandleW(
+            file.as_raw_handle(),
+            path.as_mut_ptr(),
+            path.len() as u32,
+            1,
+        )
+    } as usize;
+    if len <= 49 || len >= path.len() {
+        return None;
+    }
+    let guid = String::from_utf16(&path[..49]).ok()?;
+    if !guid.starts_with(r"\\?\Volume{") || !guid.ends_with(r"}\") {
+        return None;
+    }
+    path[49] = 0;
+    let mut space = Space::default();
+    // SAFETY: raiz terminada em NUL e DISK_SPACE_INFORMATION válido durante a chamada.
+    if unsafe { GetDiskSpaceInformationW(path.as_ptr(), &mut space) } != 0
+        || !matches!(space.sector_bytes, 512 | 1024 | 2048 | 4096)
+    {
+        return None;
+    }
+    let unit = u64::from(space.sectors) * u64::from(space.sector_bytes);
+    if !unit.is_power_of_two() || unit > 65536 {
+        return None;
+    }
+    Some((guid, space.actual.checked_mul(unit)?))
+}
+
+#[cfg(not(all(
+    target_pointer_width = "64",
+    any(windows, all(target_os = "linux", target_arch = "x86_64"))
+)))]
+fn volume(_: &std::fs::File) -> Option<(String, u64)> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{env, process::Command};
+
+    #[test]
+    fn exact_volume_capacity() {
+        let pin = "ext4:1|41943040";
+        assert!(matches_capacity(pin, "ext4:1", 41943040));
+        assert!(!matches_capacity(pin, "ext4:2", 41943040));
+        assert!(!matches_capacity(pin, "ext4:1", 41943039));
+        assert!(!matches_capacity("id|41943041", "id", 41943041));
+        assert!(!matches_capacity("id|0", "id", 0));
+        let exe = std::fs::File::open(env::current_exe().unwrap()).unwrap();
+        assert!(!matches_volume(&exe, "invalid"));
+        #[cfg(all(windows, target_pointer_width = "64"))]
+        assert!(volume(&exe).is_some());
+    }
 
     #[test]
     fn concurrent_owners() {

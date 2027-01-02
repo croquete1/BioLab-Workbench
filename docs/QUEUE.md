@@ -471,9 +471,9 @@ Sem `debug_assertions`, `start_guarded` recusa a entrega de caminhos antes de mu
 
 O [registo por instalação](../src/queue/publication_budget/ledger/installation.rs) é obrigatório para as publicações e as saídas do produtor. Antes de criar marcadores de fila, áreas ou reservas transitórias, conferir também que existe capacidade. Só em desenvolvimento (com `debug_assertions`) e sem caminho fixado, a primeira reserva cria a pasta privada `.biolab-state-v1` junto do executável e, exclusivamente nessa criação, o ficheiro `biolab-quota-v1.blq`. Uma pasta já existente sem ficheiro, um registo inválido ou a falta de permissões impedem novas escritas. Preservar a pasta ao atualizar. Não instalar em pastas partilhadas sem proteção.
 
-O binário operacional fixa a raiz de escrita e o registo principal por caminho e identidade na compilação. As quatro variáveis são `BIOLAB_QUOTA_ROOT_PATH`, `BIOLAB_QUOTA_ROOT_ID`, `BIOLAB_QUOTA_LEDGER_PATH` e `BIOLAB_QUOTA_LEDGER_ID`. Uma configuração parcial impede as reservas. Uma compilação sem `debug_assertions` também recusa se faltar toda a configuração. Alterar o ambiente no arranque não muda o domínio.
+O binário operacional fixa a raiz de escrita e o registo principal por caminho e identidade na compilação. As cinco variáveis são `BIOLAB_QUOTA_ROOT_PATH`, `BIOLAB_QUOTA_ROOT_ID`, `BIOLAB_QUOTA_LEDGER_PATH`, `BIOLAB_QUOTA_LEDGER_ID` e `BIOLAB_QUOTA_VOLUME`. Uma configuração parcial impede as reservas. Uma compilação sem `debug_assertions` também recusa se faltar toda a configuração. Alterar o ambiente no arranque não muda o domínio.
 
-Preparar uma raiz privada existente no mesmo volume do registo, separada do código e sem conter o registo principal. Antes de compilar, obter os quatro valores a partir dos objetos aprovados. O exemplo assume um ambiente de compilação já revisto e os dois caminhos absolutos do instalador. Não guardar os caminhos ou as identidades em logs públicos.
+Preparar uma raiz privada existente no mesmo volume do registo, separada do código e sem conter o registo principal. Antes de compilar, obter os cinco valores a partir dos objetos aprovados. O exemplo assume um ambiente de compilação já revisto e os dois caminhos absolutos do instalador. Não guardar os caminhos ou as identidades em logs públicos.
 
 ```python
 import os
@@ -486,6 +486,8 @@ def build(ledger: Path, root: Path) -> None:
     subprocess.run(["cargo", "build", "--release", "--offline", "--locked"],
                    env={**os.environ, **pins}, check=True)
 ```
+
+A migração exige recompilar com o [perfil físico](WORKSPACE.md#migração-para-o-perfil-físico). O registo central e a raiz devem estar diretamente na mesma pasta privada. Manter as identidades existentes e parar se a disposição exigir reconciliar uma mudança. Sem o quinto valor, a aplicação instalada recusa transações. A biblioteca nativa de produção recusa o marcador sintético. Nunca distribuir compilações com asserções de depuração nem sobreposições da configuração de Cargo.
 
 O [verificador da raiz](../src/queue/publication_budget/root.rs) exige componentes reais, pertença à raiz e o mesmo volume até ao destino. Em Linux recusa escrita por grupo ou outros na pasta do registo e desde a raiz até à pasta de destino. Em Windows exige caminhos locais por unidade. A opção `--quota-ledger` permite somar um segundo limite exclusivo dentro da raiz. A inicialização administrativa fica fora da aplicação instalada. Antes da migração preservar e reconciliar os saldos, preparar as pastas, recompilar todas as cópias e validar antes de substituir os produtores. Uma mudança de identidade requer nova verificação e compilação. Não copiar o saldo sobre um novo objeto.
 

@@ -110,7 +110,9 @@ impl Domain {
         let identity = (ledger.parent, ledger.id);
         if !bootstrap
             && option_env!("BIOLAB_QUOTA_LEDGER_PATH").is_some()
-            && !super::super::root::bound_ledger(ledger.parent, ledger.id)
+            && (!super::super::root::bound_ledger(ledger.parent, ledger.id)
+                || !option_env!("BIOLAB_QUOTA_VOLUME")
+                    .is_some_and(|pin| biolab_native_quota::matches_volume(&ledger.file, pin)))
         {
             self.blocked = true;
             return Err(invalid());

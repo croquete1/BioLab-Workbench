@@ -16,7 +16,7 @@ def require(condition, message):
 
 
 def verify(root):
-    from .output_ledger import _header_id, rust_build_environment
+    from .output_ledger import _header_id, _build_environment, Installation
 
     approved = root / "approved"
     approved.mkdir(mode=0o700)
@@ -32,17 +32,35 @@ def verify(root):
 
     provision(ledger)
     original = root / "held-ledger"
-    env = dict(os.environ, CARGO_TARGET_DIR=str(target), **rust_build_environment(ledger, approved))
-    build = subprocess.run(
-        ["cargo", "test", "--offline", "--locked", "--release", "--lib", "--test",
-         "queue", "--no-run", "--message-format=json"],
-        env=env, stdout=subprocess.PIPE, timeout=600, check=True,
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target),
+               **_build_environment(Installation(ledger, approved)))
+
+    def build_queue(extra: list[str]) -> dict[str, Path]:
+        build = subprocess.run(
+            ["cargo", "test", "--offline", "--locked", "--release", "--lib", "--test",
+             "queue", "--no-run", "--message-format=json", *extra],
+            env=env, stdout=subprocess.PIPE, timeout=600, check=True,
+        )
+        binaries = {}
+        for line in build.stdout.splitlines():
+            item = json.loads(line)
+            if item.get("executable"):
+                binaries[item["target"]["name"]] = Path(item["executable"])
+
+        return binaries
+
+    # A compilação integral de produção tem de recusar o perfil de ensaio.
+    strict = build_queue([])
+    before = ledger.read_bytes()
+    result = subprocess.run(
+        [strict["queue"], "--ignored", "--exact", "abrupt_queue_child"],
+        env=dict(env, BIOLAB_QUEUE_ABRUPT_TEST_CHILD="strict-denied"),
+        cwd=approved, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45,
     )
-    binaries = {}
-    for line in build.stdout.splitlines():
-        item = json.loads(line)
-        if item.get("executable"):
-            binaries[item["target"]["name"]] = Path(item["executable"])
+    require(result.returncode == 37 and before == ledger.read_bytes()
+            and not any(approved.iterdir()), "Perfil sintético em produção")
+    print("PASS recusa do perfil sintético pela biblioteca nativa de produção")
+    binaries = build_queue(["--config", "profile.release.package.biolab-native-quota.debug-assertions=true"])
 
     forbidden = approved / ledger.name
     result = subprocess.run(
@@ -129,7 +147,7 @@ def verify(root):
     attempt(second, "after-archive", "1", True)
     require(ledger.read_bytes() == balance(15), "Publicações esquecidas após reinício")
     # Cópias privadas do publicador, sem importar módulos do checkout no filho.
-    from .output_ledger import Installation, prepare_profile
+    from .output_ledger import prepare_profile
     import sys
 
     def install(folder):

@@ -38,6 +38,20 @@ class InstalledOutputTests(unittest.TestCase):
         scope.start()
         self.addCleanup(scope.stop)
 
+    def test_rust_build_requires_pinned_physical_measurement(self):
+        with patch.object(output_ledger, "_policy") as select:
+            policy = select.return_value
+            policy.native_volume.return_value = (1, 2, 41943040, 77)
+            if sys.platform == "win32":
+                policy.native_volume.return_value = ("volume", 2, 41943040)
+            pins = output_ledger.rust_build_environment(self.ledger, self.root)
+            identity = "volume" if sys.platform == "win32" else "ext4:77"
+            self.assertEqual(pins["BIOLAB_QUOTA_VOLUME"], identity + "|41943040")
+            policy.native_volume.side_effect = OSError
+            with self.assertRaises(OSError):
+                output_ledger.rust_build_environment(self.ledger, self.root)
+            self.assertEqual(self.ledger.read_bytes(), self.initial)
+
     def test_physical_profile_denies_changed_volume_or_missing_process_limits(self):
         with patch.object(output_ledger, "_policy") as select:
             policy = select.return_value
