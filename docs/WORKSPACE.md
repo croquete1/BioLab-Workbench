@@ -106,3 +106,11 @@ Parar os produtores antes da atualização. Configurar os [limites externos](ADR
 ### Conferência de arranque
 
 Na instalação protegida executar `python -I -S -B -X utf8 -W error scripts/quota_startup.py`. A saída zero confirma grupo, perfil físico, leitura bloqueada do registo e saldo ainda disponível nesse instante. A opção isolada `--check-limits` só verifica o grupo. Nunca aceitar essa opção para validar o registo. Uma recusa exige conservar o domínio e reconciliar a causa. Não usar nenhum dos resultados para autorizar outro processo. Ver [âmbito do verificador](ADR-002.md#arranque-do-verificador).
+
+### Demonstração com débito persistente
+
+Usar o mesmo comando com uma opção de cada vez. A opção `--check-workspace-plan` reconstrói o exemplo sintético e verifica o ZIP em memória sob os limites do filho. Não prova disponibilidade de disco. Reservar o nome `workspace-demo` na raiz protegida antes de migrar. Se já existir, preservar o conteúdo e reconciliar a instalação antes de prosseguir. A conferência normal valida esse lote quando presente.
+
+Apenas numa instalação física autorizada, com acessos externos controlados, `--publish-workspace` cria a pasta exclusiva e publica o caderno JSON, o dossier HTML, o diagnóstico JSON e o ZIP portátil. O débito atual é de cinco unidades de 64 KiB, incluindo a pasta. A ocupação real é medida separadamente por ficheiro. Não há substituição nem devolução automática de dívida. Uma recusa tardia pode deixar resultados publicados. Não repetir a operação sem reconciliação.
+
+Após reinício usar `--audit-workspace` com a mesma versão protegida. Exige o lote completo mesmo com o saldo esgotado. A ausência da pasta é erro nesta opção. O saldo agregado não identifica a transação nem garante a deteção de todos os recuos. Conservar a referência independente e auditar antes de mudar de versão, pois os bytes do exemplo podem mudar. As CLI diretas mantêm os seus próprios requisitos e não herdam esta proteção.

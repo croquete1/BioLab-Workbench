@@ -1,11 +1,12 @@
-"""O verificador não recebe comandos, caminhos ou qualquer decisão de escrita."""
+"""O arranque aceita operações fixas sem comandos nem caminhos do cliente."""
 from pathlib import Path
 import subprocess
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
 
-from scripts import quota_startup as startup
+from scripts import output_ledger as ledger, quota_startup as startup, workspace_startup as workspace
 
 
 class QuotaStartupTests(unittest.TestCase):
@@ -15,7 +16,8 @@ class QuotaStartupTests(unittest.TestCase):
                               capture_output=True, timeout=25)
 
     def test_invalid_args_and_development_never_confirm(self):
-        for args in (["--check-limits", "path"], ["--arbitrary"], []):
+        for args in (["--check-limits", "path"], ["--arbitrary"], ["--child", "unknown"],
+                     ["--publish-workspace", "path"], ["--publish-workspace"], ["--audit-workspace"], []):
             result = self.invoke(*args)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"", b""))
 
@@ -35,5 +37,104 @@ class QuotaStartupTests(unittest.TestCase):
                 flags.isolated = flags.no_site = flags.dont_write_bytecode = True
                 self.assertEqual(startup.main(["--check-limits"]), 1)
             return
+        result = self.invoke("--check-workspace-plan")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
         result = self.invoke("--check-limits")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+
+
+class WorkspaceStartupTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        home = Path(temporary.name).resolve()
+        self.root = home / "reports"
+        self.root.mkdir(mode=0o700)
+        self.folder = self.root / workspace.FOLDER
+        self.file = home / "biolab-quota-v1.blq"
+        self.file.touch(mode=0o600)
+        self.header = ledger.Installation(self.file, self.root).snapshot()[1]
+        self.set_balance(0)
+        profile = home / "profile"
+        self.enterContext(patch.object(ledger, "_PROFILE", profile))
+        self.enterContext(patch.object(ledger, "_pinned", None))
+        self.policy = self.enterContext(patch.object(ledger, "_policy")).return_value
+        self.policy.native_volume.return_value = ("synthetic", 7, 41943040)
+        profile.write_bytes(ledger.prepare_profile(self.file, self.root, physical=True))
+
+    def set_balance(self, used):
+        self.file.write_bytes(self.header + b"\xa5" * used + b"Z" * (640 - used))
+
+    def test_batch_survives_restart_and_audit_refuses_rollback_or_changes(self):
+        startup.execute("publish-workspace")
+        plan = workspace.plan()
+        self.assertEqual({p.name: p.read_bytes() for p in self.folder.iterdir()}, plan)
+        charge = workspace.units(plan)
+        self.assertEqual(self.file.read_bytes(), self.header + b"\xa5" * charge + b"Z" * (640 - charge))
+        ledger._pinned = None
+        startup.execute("audit-workspace")
+        with self.assertRaises(FileExistsError):
+            startup.execute("publish-workspace")
+        self.set_balance(charge - 1)
+        with self.assertRaises(OSError):
+            startup.execute("verify")
+        self.set_balance(640)
+        startup.execute("audit-workspace")
+        with self.assertRaises(OSError):
+            startup.execute("verify")
+        extra = self.folder / "extra"
+        extra.write_bytes(b"keep")
+        with self.assertRaises(OSError):
+            startup.execute("audit-workspace")
+        self.assertEqual(extra.read_bytes(), b"keep")
+        extra.unlink()
+        item = self.folder / "caderno-exemplo.json"
+        item.write_bytes(b"x" * len(item.read_bytes()))
+        with self.assertRaises(OSError):
+            startup.execute("audit-workspace")
+
+    def test_missing_batch_or_insufficient_quota_never_creates_anything(self):
+        with self.assertRaises(OSError):
+            startup.execute("audit-workspace")
+        self.set_balance(641 - workspace.units(workspace.plan()))
+        before = self.file.read_bytes()
+        with self.assertRaises(OSError):
+            startup.execute("publish-workspace")
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertFalse(self.folder.exists())
+
+    def test_late_allocation_failure_denies_confirmation_and_preserves_batch(self):
+        plan = workspace.plan()
+        original = workspace.retained
+        with patch.object(workspace, "retained") as audit:
+
+            def check(root, used, *, required):
+                if not required:
+                    return original(root, used, required=False)
+                with patch.object(workspace.output_quota.Reservation, "_occupied", return_value=0):
+                    original(root, used, required=True)
+
+            audit.side_effect = check
+            with self.assertRaises(OSError):
+                startup.execute("publish-workspace")
+        self.assertEqual({p.name: p.read_bytes() for p in self.folder.iterdir()}, plan)
+        self.assertEqual(self.file.read_bytes().count(b"\xa5"), workspace.units(plan))
+        startup.execute("audit-workspace")
+
+    def test_failure_after_debit_keeps_charge_and_cleans_owned_files(self):
+        original = workspace.workspace_output._publish_reserved
+        calls = 0
+
+        def fail_second(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError
+            return original(*args, **kwargs)
+
+        with patch.object(workspace.workspace_output, "_publish_reserved", side_effect=fail_second), \
+                self.assertRaises(OSError):
+            startup.execute("publish-workspace")
+        self.assertEqual(calls, 2)
+        self.assertFalse(self.folder.exists())
+        self.assertEqual(self.file.read_bytes().count(b"\xa5"), workspace.units(workspace.plan()))

@@ -11,6 +11,8 @@ Atualizado a 2027-01-02. Consulte os critérios no [roadmap](ROADMAP.md) e as en
 
 ## Fase atual: F02 — Núcleo local e isolamento
 
+F02.3 · Em `4a436c0` passaram os CI locais Windows e Linux com 20 exclusões externas. O PR #621 estende o arranque protegido à [demonstração do caderno](WORKSPACE.md#demonstração-com-débito-persistente). A prova do plano em memória e os ensaios com volume simulado não validam persistência. Faltam o arranque e controlo de acessos dos restantes processos, volumes NTFS e ext4 elegíveis, prova após reinício, revisão independente e validação integral.
+
 F02.3 · Em `9902e0a` passaram os CI locais Windows e Linux, com 20 exclusões externas. O [PR #621](https://github.com/croquete1/BioLab-Workbench/pull/621) fixa a dívida mínima em Rust e Python e inclui a [conferência de arranque](WORKSPACE.md#conferência-de-arranque). O arranque protegido do verificador não abrange os restantes processos. Continuam pendentes o confinamento integral, volumes persistentes elegíveis, prova após reinício e revisão independente.
 
 F02.3 · Em `27c1fad` passaram Windows e os sete perfis Linux locais, com 20 exclusões externas. O [PR #621](https://github.com/croquete1/BioLab-Workbench/pull/621) exige agora [limites externos](ADR-002.md#limites-externos-de-publicação) no registo físico. Ensaios de leitura confirmaram a recusa de três tarefas em Linux e de dois processos em Win64. A primeira alteração da ordem de leitura do cgroup falhou na regressão de mudança de pertença. A ordem original foi reposta. Manter a fase aberta até haver confinamento integral, volumes elegíveis, persistência após reinício e revisão independente.

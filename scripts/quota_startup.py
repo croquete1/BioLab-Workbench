@@ -6,11 +6,14 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts import output_ledger
+from scripts import output_ledger, workspace_startup
 from scripts.output_ledger import _require
 
 
-def verify(probe: bool) -> None:
+ACTIONS = ("verify", "check-limits", "check-workspace-plan", "publish-workspace", "audit-workspace")
+
+
+def verify(probe: bool, *, require_workspace: bool = False) -> None:
     policy = output_ledger._policy()
     policy.writer_limits()
     if probe:
@@ -19,13 +22,27 @@ def verify(probe: bool) -> None:
     _require(domain is not None and domain.installation.physical)
     installation = domain.installation
     with installation.locked(domain.profile, readonly=True) as (fd, header, used):
-        _require(installation.minimum <= used < output_ledger._CAPACITY)
+        _require(installation.minimum <= used <= output_ledger._CAPACITY)
+        _require(require_workspace or used < output_ledger._CAPACITY)
+        workspace_startup.retained(installation.root, used, required=require_workspace)
         policy.writer_limits()
         _require(output_ledger.configured_binding() == domain
                  and installation.read(fd, domain.profile, header) == used)
 
 
-def linux_launch(probe: bool) -> None:
+def execute(action: str) -> None:
+    _require(action in ACTIONS)
+    if action == "check-workspace-plan":
+        verify(True)
+        _require(workspace_startup.units(workspace_startup.plan()) <= output_ledger._CAPACITY)
+    elif action == "publish-workspace":
+        verify(False)
+        workspace_startup.publish(output_ledger.configured_binding())
+    else:
+        verify(action == "check-limits", require_workspace=action == "audit-workspace")
+
+
+def linux_launch(action: str) -> None:
     import ctypes as c
     import signal
     from scripts import linux_confinement as policy
@@ -39,18 +56,26 @@ def linux_launch(probe: bool) -> None:
     policy._local_limits(apply=True)
     lib = c.CDLL(None, use_errno=True)
     _require(lib.prctl(policy.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0)
-    policy._landlock(lib, (), writer=True)
+    entries = ()
+    if action == "publish-workspace":
+        domain = output_ledger.configured_binding()
+        _require(domain is not None and domain.installation.physical)
+        installation = domain.installation
+        entries = ((installation.ledger, policy.WRITE_FILE, False),
+                   (installation.root, policy.PREPARATION, True))
+    policy._landlock(lib, entries, writer=True)
     policy._supervisor_filter(lib)
     policy.writer_limits()
     parent = os.getpid()
     _require(parent > 0 and signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL)
-    # O filho já herda os limites e a proibição de escrita ao nascer.
+    # O filho já herda os limites e a política de escrita ao nascer.
     pid = os.fork()
     if not pid:
         try:
             _require(lib.prctl(1, signal.SIGKILL, 0, 0, 0) == 0 and os.getppid() == parent)
             signal.alarm(12)
-            verify(probe)
+            policy._supervisor_filter(lib, leaf=True)
+            execute(action)
         except BaseException:
             os._exit(1)
         os._exit(0)
@@ -82,16 +107,17 @@ def linux_launch(probe: bool) -> None:
 def main(args: list[str]) -> int:
     try:
         _require(sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode)
-        if sys.platform == "win32" and args in (["--probe-child"], ["--verify-child"]):
-            verify(args == ["--probe-child"])
+        if sys.platform == "win32" and len(args) == 2 and args[0] == "--child":
+            execute(args[1])
         else:
-            _require(args in ([], ["--check-limits"]))
+            _require(not args or (len(args) == 1 and args[0] in {"--" + name for name in ACTIONS}))
+            action = args[0][2:] if args else "verify"
             if sys.platform == "win32":
                 from scripts.windows_startup import launch
             else:
                 _require(sys.platform == "linux")
                 launch = linux_launch
-            launch(bool(args))
+            launch(action)
         return 0
     except (OSError, RuntimeError, TypeError, ValueError, ImportError, KeyError, OverflowError):
         return 1

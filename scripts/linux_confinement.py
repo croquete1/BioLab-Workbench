@@ -161,7 +161,7 @@ def _apply_filter(lib, rows):
     require(lib.prctl(PR_SET_SECCOMP, 2, c.byref(program), 0, 0) == 0)
 
 
-def _supervisor_filter(lib):
+def _supervisor_filter(lib, *, leaf=False):
     # Só AF_UNIX para as reservas locais. Sem ligações, escuta ou envio.
     load, equal, ret = 0x20, 0x15, 0x06
     deny = _Insn(ret, 0, 0, 0x00050000 | errno.EPERM)
@@ -172,7 +172,9 @@ def _supervisor_filter(lib):
             _Insn(equal, 0, 1, socket.AF_UNIX), allow, deny]
     # connect..recvmsg, listen, socketpair, accept4, recvmmsg, sendmmsg,
     # io_uring e obtenção de descritores de outros processos.
-    for number in (*range(42, 48), 50, 53, 288, 299, 307, 425, 426, 427, 438):
+    # O processo terminal não inicia outros programas, processos ou threads.
+    creation = (56, 57, 58, 59, 322, 435) if leaf else ()
+    for number in (*range(42, 48), 50, 53, 288, 299, 307, 425, 426, 427, 438, *creation):
         rows.extend((_Insn(equal, 0, 1, number), deny))
     rows.append(allow)
     _apply_filter(lib, rows)

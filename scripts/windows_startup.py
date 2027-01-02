@@ -26,8 +26,9 @@ class _Process(c.Structure):
     _fields_ = [("process", HANDLE), ("thread", HANDLE), ("pid", DWORD), ("tid", DWORD)]
 
 
-def launch(probe: bool) -> None:
-    _require(sys.platform == "win32" and c.sizeof(HANDLE) == 8 and type(probe) is bool)
+def launch(action: str) -> None:
+    from .quota_startup import ACTIONS
+    _require(sys.platform == "win32" and c.sizeof(HANDLE) == 8 and type(action) is str and action in ACTIONS)
     kernel = c.WinDLL("kernel32", use_last_error=True)
 
     def api(name, result, *args):
@@ -67,7 +68,7 @@ def launch(probe: bool) -> None:
         child = _Process()
         script = Path(__file__).resolve().with_name("quota_startup.py")
         args = [sys.executable, "-I", "-S", "-B", "-X", "utf8", "-W", "error", str(script),
-                "--probe-child" if probe else "--verify-child"]
+                "--child", action]
         command = c.create_unicode_buffer(subprocess.list2cmdline(args))
         flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT
         env = c.create_unicode_buffer(2)
