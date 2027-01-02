@@ -66,16 +66,59 @@ class WorkspaceStartupTests(unittest.TestCase):
     def set_balance(self, used):
         self.file.write_bytes(self.header + b"\xa5" * used + b"Z" * (640 - used))
 
-    def queue_inputs(self):
+    def copy_inputs(self, names):
         paths = []
-        for name in startup.queue_startup.INPUTS:
+        for name in names:
             path = self.file.parent / name
             path.write_bytes((Path(__file__).parent / "fixtures" / name).read_bytes())
             paths.append(path)
         return paths
 
+    def test_hardware_batch_debit_and_retained_catalog(self):
+        from scripts import catalog_verify, hardware_summary
+
+        paths = self.copy_inputs(workspace.hardware_startup.INPUTS)
+        self.copy_inputs(workspace.queue_startup.INPUTS)
+        startup.execute("check-hardware-plan")
+        startup.execute("publish-workspace")
+        startup.execute("publish-queue")
+        startup.execute("publish-hardware")
+        folder = self.root / "hardware-reports"
+        summary = hardware_summary.parse_report(paths[1].read_bytes(), output_format="json", process_limits=True)
+        self.assertEqual((folder / "resumo-processo.json").read_bytes(), summary.encode())
+        self.assertIs(catalog_verify.verify((folder / "alteracoes-catalogo.zip").read_bytes())["synthetic"], True)
+        count = sum(workspace.units(workspace._plan(name)) for name in workspace.FOLDERS.values())
+        self.assertEqual(self.file.read_bytes().count(b"\xa5"), count)
+        ledger._pinned = None
+        startup.execute("audit-hardware")
+        self.set_balance(count - 1)
+        ledger._pinned = None
+        with self.assertRaises(OSError):
+            startup.execute("audit-queue")
+        self.set_balance(count)
+        (folder / "catalogo.json").write_bytes(b"{}")
+        with self.assertRaises(OSError):
+            startup.execute("audit-workspace")
+
+    def test_changed_hardware_input_before_debit_refuses_publication(self):
+        from scripts import catalog_verify
+
+        paths = self.copy_inputs(workspace.hardware_startup.INPUTS)
+        original = catalog_verify.verify
+
+        def change(payload):
+            result = original(payload)
+            paths[0].write_bytes(paths[1].read_bytes())
+            return result
+
+        before = self.file.read_bytes()
+        with patch.object(catalog_verify, "verify", side_effect=change), self.assertRaises(OSError):
+            startup.execute("publish-hardware")
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertFalse((self.root / "hardware-reports").exists())
+
     def test_aggregate_debt_and_queue_reopening(self):
-        paths = self.queue_inputs()
+        paths = self.copy_inputs(workspace.queue_startup.INPUTS)
         startup.execute("check-queue-plan")
         startup.execute("publish-queue")
         startup.execute("publish-workspace")
@@ -84,9 +127,9 @@ class WorkspaceStartupTests(unittest.TestCase):
         report = json.loads((folder / "recuperacao.json").read_bytes())
         self.assertEqual(report["outcome"], "consistent")
         self.assertIs(report["synthetic"], True)
-        comparison = startup.queue_startup.queue_compare.parse_comparison(*(p.read_bytes() for p in paths))
+        comparison = workspace.queue_startup.queue_compare.parse_comparison(*(p.read_bytes() for p in paths))
         self.assertEqual(json.loads((folder / "comparacao.json").read_bytes()), comparison)
-        total = workspace.units(workspace.plan()) + workspace.units(startup.queue_startup.plan())
+        total = workspace.units(workspace.plan()) + workspace.units(workspace.queue_startup.plan())
         self.assertEqual(self.file.read_bytes().count(b"\xa5"), total)
         ledger._pinned = None
         startup.execute("audit-queue")
@@ -101,7 +144,7 @@ class WorkspaceStartupTests(unittest.TestCase):
             startup.execute("audit-workspace")
 
     def test_invalid_or_divergent_queue_never_debits(self):
-        before, after = self.queue_inputs()
+        before, after = self.copy_inputs(workspace.queue_startup.INPUTS)
         original = self.file.read_bytes()
         for data in (b"{}", before.read_bytes()):
             after.write_bytes(data)

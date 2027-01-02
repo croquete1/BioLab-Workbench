@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from . import output_ledger, output_quota, queue_startup, workspace_output
+from . import hardware_startup, output_ledger, output_quota, queue_startup, workspace_output
 from .output_ledger import _require
 
 FOLDER = "workspace-demo"
@@ -37,16 +37,21 @@ def _inventory(folder: Path, files: dict[str, bytes]) -> dict[str, os.stat_resul
     return found
 
 
+FOLDERS = {"workspace": FOLDER, "queue": queue_startup.FOLDER, "hardware": hardware_startup.FOLDER}
+
+
 def _plan(name: str) -> dict[str, bytes]:
-    _require(name in (FOLDER, queue_startup.FOLDER))
+    _require(name in FOLDERS.values())
+    if name == hardware_startup.FOLDER:
+        return hardware_startup.plan()
     return plan() if name == FOLDER else queue_startup.plan()
 
 
 def retained(root: Path, used: int, *, required: str | None,
              expected: dict[str, bytes] | None = None) -> None:
-    _require(required in (None, FOLDER, queue_startup.FOLDER))
+    _require(required is None or required in FOLDERS.values())
     total = 0
-    for name in (FOLDER, queue_startup.FOLDER):
+    for name in FOLDERS.values():
         folder = root / name
         try:
             identity = workspace_output._directory(folder)

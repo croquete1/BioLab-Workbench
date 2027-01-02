@@ -6,13 +6,14 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts import output_ledger, queue_startup, workspace_startup
+from scripts import output_ledger, workspace_startup
 from scripts.output_ledger import _require
 
 
-PUBLISH = {"publish-workspace": workspace_startup.FOLDER, "publish-queue": queue_startup.FOLDER}
-AUDIT = {"audit-workspace": workspace_startup.FOLDER, "audit-queue": queue_startup.FOLDER}
-ACTIONS = ("verify", "check-limits", "check-workspace-plan", "check-queue-plan", *PUBLISH, *AUDIT)
+PUBLISH = {f"publish-{key}": folder for key, folder in workspace_startup.FOLDERS.items()}
+AUDIT = {f"audit-{key}": folder for key, folder in workspace_startup.FOLDERS.items()}
+CHECK = {f"check-{key}-plan": folder for key, folder in workspace_startup.FOLDERS.items()}
+ACTIONS = ("verify", "check-limits", *CHECK, *PUBLISH, *AUDIT)
 
 
 def verify(probe: bool, *, required: str | None = None) -> None:
@@ -34,10 +35,9 @@ def verify(probe: bool, *, required: str | None = None) -> None:
 
 def execute(action: str) -> None:
     _require(action in ACTIONS)
-    if action in ("check-workspace-plan", "check-queue-plan"):
+    if action in CHECK:
         verify(True)
-        plan = queue_startup.plan if action == "check-queue-plan" else workspace_startup.plan
-        _require(workspace_startup.units(plan()) <= output_ledger._CAPACITY)
+        _require(workspace_startup.units(workspace_startup._plan(CHECK[action])) <= output_ledger._CAPACITY)
     elif action in PUBLISH:
         verify(False)
         workspace_startup.publish(output_ledger.configured_binding(), PUBLISH[action])
